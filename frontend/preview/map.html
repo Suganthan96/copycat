@@ -1,0 +1,188 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Copycat village preview</title>
+<style>
+  html,body{margin:0;background:#14102a;display:grid;place-items:center;min-height:100vh}
+  canvas{image-rendering:pixelated;border:4px solid #3a2f5c;border-radius:6px;max-width:96vw;height:auto}
+</style>
+<canvas id="c"></canvas>
+<script>
+// Copycat VILLAGE preview: ONE large hand-designed map (44x28 tiles), built from the real
+// Kenney Tiny Town / Tiny Dungeon sheets. Districts: north row, central plaza, east grove,
+// training ground, farm + bee pen, market, orchard. The game grid is INVISIBLE.
+// Tile = (row, col) on a 12x11 sheet of 16px tiles (packed, no gaps).
+const T = 16, S = 2, W = 44, H = 28;
+const c = document.getElementById('c'); c.width = W*T*S; c.height = H*T*S;
+const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.scale(S,S);
+const load = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+let seed = 21; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+
+Promise.all([
+  load('../public/assets/tiles/town/tilemap_packed.png'),
+  load('../public/assets/tiles/dungeon/tilemap_packed.png'),
+]).then(([town, dun]) => {
+  const tile = (img,r,col,x,y) => g.drawImage(img, col*T, r*T, T, T, x*T, y*T, T, T);
+  const t = (r,col,x,y) => tile(town,r,col,x,y);
+  const d = (r,col,x,y) => tile(dun,r,col,x,y);
+
+  // ---- occupancy: nothing random is ever placed on a used tile ----
+  const occ = new Set();
+  const key = (x,y) => x+','+y;
+  const mk = (x,y,w=1,h=1) => { for (let j=0;j<h;j++) for (let i=0;i<w;i++) occ.add(key(x+i,y+j)); };
+  const free = (x,y,w=1,h=1) => { if (x<0||y<0||x+w>W||y+h>H) return false;
+    for (let j=0;j<h;j++) for (let i=0;i<w;i++) if (occ.has(key(x+i,y+j))) return false; return true; };
+
+  // ---- 1. ground ----
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++) { const k=rnd(); t(0, k<0.78?0:k<0.93?1:2, x, y); }
+
+  // ---- 2. dirt patches (9-slice from the town sheet) ----
+  const patch = (x0,y0,w,h) => { for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+    const r = j===0?1 : j===h-1?3 : 2, c2 = i===0?0 : i===w-1?2 : 1; t(r,c2,x0+i,y0+j); } mk(x0,y0,w,h); };
+  patch(36,6,7,4);     // training ground (NE)
+  patch(23,22,10,4);   // market square (S)
+  patch(3,3,3,2);      // small clearing (NW)
+
+  // ---- 3. roads (cobble) ----
+  const path = (x,y) => { t(3,7,x,y); mk(x,y); };
+  const hroad = (x0,x1,y) => { for (let x=x0;x<=x1;x++) path(x,y); };
+  const vroad = (x,y0,y1) => { for (let y=y0;y<=y1;y++) path(x,y); };
+  const stair = (x0,y0,x1,y1) => {             // winding diagonal-ish road
+    let x=x0,y=y0; path(x,y);
+    while (x!==x1 || y!==y1) { if (x!==x1 && (y===y1 || rnd()<0.6)) x+=Math.sign(x1-x); else y+=Math.sign(y1-y); path(x,y); } };
+  hroad(3,40,5);   hroad(3,40,13);   hroad(3,40,21);        // three long streets
+  vroad(13,5,21);  vroad(20,3,25);   vroad(33,5,21);        // three avenues
+  stair(21,8,37,6);                                          // winding road to the training ground
+  stair(20,16,36,19);                                        // winding road south-east
+  stair(13,17,6,21);                                         // winding road south-west
+  // central plaza (cobble square with props)
+  for (let y=10;y<=16;y++) for (let x=17;x<=23;x++) path(x,y);
+
+  // ---- 4. houses ----
+  const glows = [];
+  const gable = (x,y,col) => {
+    const peak = col===0 ? 3 : 7;
+    t(4,col,x,y);   t(4,col+1,x+1,y);   t(4,col+2,x+2,y);
+    t(5,col,x,y+1); t(5,peak,x+1,y+1);  t(5,col+2,x+2,y+1);
+    t(6,col,x,y+2); t(6,col+1,x+1,y+2); t(6,col+1,x+2,y+2);
+    t(7,col+1,x+1,y+2);
+    mk(x,y,3,3); glows.push([x+1,y+3]); path(x+1,y+3);
+  };
+  const tall = (x,y,col) => {
+    for (let i=0;i<3;i++){ t(4,col+i,x+i,y); t(5,col+i,x+i,y+1); }
+    t(6,col,x,y+2); t(6,col+1,x+1,y+2); t(6,col+1,x+2,y+2);
+    t(7,col,x,y+3); t(7,col+1,x+1,y+3); t(7,col,x+2,y+3);
+    mk(x,y,3,4); glows.push([x+1,y+4]);
+  };
+  // north row (doors on the y=5 street)
+  tall(3,1,4);  gable(7,2,0);  gable(11,2,4);  tall(15,1,0);
+  gable(23,2,4); gable(27,2,0); tall(31,1,4);  gable(36,2,4);  gable(40,2,0);
+  // middle row (doors on the y=13 street)
+  gable(4,10,0); tall(8,9,4); gable(15,10,4);
+  gable(25,10,0); tall(29,9,4); gable(35,10,4); gable(39,10,0);
+  // south row (doors on the y=21 street)
+  gable(4,18,4); gable(8,18,0); tall(15,17,0);
+  gable(24,18,4); tall(28,17,4); gable(36,18,0); gable(40,18,4);
+
+  // ---- 5. props: plaza, market, farm, training ground ----
+  const hfence = (x,y,len) => { t(6,8,x,y); for (let i=1;i<len-1;i++) t(6,9,x+i,y); t(6,10,x+len-1,y); mk(x,y,len,1); };
+  const prop = (r,col,x,y) => { t(r,col,x,y); mk(x,y); };
+  // plaza: a "well" of barrels, signpost, cart
+  prop(6,11,18,11);  prop(10,11,22,11);  prop(8,11,18,15);  prop(8,11,22,15);  prop(4,9,20,13);
+  // market square
+  prop(4,9,25,23); prop(8,11,27,23); prop(8,11,28,24); prop(6,11,30,23); prop(10,11,26,25); prop(8,11,31,25);
+  // farm + bee pen (south-west)
+  hfence(3,23,9); t(3,11,3,24); t(4,11,3,25); mk(3,24,1,2); hfence(3,26,9);
+  prop(7,10,6,24); prop(7,10,9,25); prop(7,10,11,24);
+  // training ground targets
+  prop(7,11,38,7); prop(7,11,40,7); prop(7,11,38,9);
+  // misc
+  hfence(15,14,3); hfence(25,14,3); hfence(36,14,4);
+  prop(6,11,12,6); prop(6,11,34,12); prop(10,11,10,14);
+
+  // ---- 5b. extra components (Town props + Tiny Dungeon props) ----
+  const propIf = (r,col,x,y) => { if (free(x,y)) prop(r,col,x,y); };               // town sheet, only if free
+  const dprop  = (r,col,x,y) => { d(r,col,x,y); mk(x,y); };                         // dungeon sheet, forced
+  const dpropIf= (r,col,x,y) => { if (free(x,y)) dprop(r,col,x,y); };
+  // plaza: well, stools and a table
+  t(7,8,20,11); t(8,8,20,12); mk(20,11,1,2);
+  dprop(6,1,19,13); dprop(6,1,21,13); dprop(6,0,19,14); dprop(6,2,21,15);
+  // market: table + stool, chests, anvil
+  dprop(6,0,26,24); dprop(6,1,27,24); dprop(7,5,24,23); dprop(7,6,31,24); dprop(6,2,29,25);
+  // training ground: more targets, bow
+  prop(7,11,40,9); prop(9,11,37,8); prop(10,8,42,8);
+  // farm: tools, logs, more hives
+  propIf(9,9,5,25); propIf(9,8,10,24); propIf(8,10,4,24); propIf(7,10,8,24); propIf(7,10,5,24);
+  // wood piles, barrels, buckets and signs beside houses and streets
+  [[7,11],[3,12],[2,20],[14,19],[23,3],[26,4],[35,3],[39,12],[22,19],[34,19],[14,11],[12,12]].forEach(([x,y]) => propIf(8,10,x,y));
+  [[3,6],[9,12],[21,12],[24,20],[30,12],[41,20],[16,9],[32,3],[5,17]].forEach(([x,y]) => propIf(8,11,x,y));
+  [[12,10],[34,10],[42,14],[22,8],[18,22]].forEach(([x,y]) => propIf(10,11,x,y));
+  [[6,6],[16,6],[24,6],[30,14],[38,14],[19,20],[9,20]].forEach(([x,y]) => propIf(6,11,x,y));
+  [[11,4],[26,3],[33,2],[4,6],[41,8]].forEach(([x,y]) => dpropIf(7,5,x,y));       // chests tucked beside paths
+
+  // ---- 6. trees: groves, orchard, forest border ----
+  const smallTree = (x,y,o) => { if (!free(x,y)) return; t(2, o?3:4, x, y); mk(x,y); };
+  const tallTree  = (x,y,o) => { if (!free(x,y,1,2)) return; t(0,o?3:4,x,y); t(1,o?3:4,x,y+1); mk(x,y,1,2); };
+  const bush      = (x,y)   => { if (!free(x,y)) return; t(0,5,x,y); mk(x,y); };
+  // orchard (south-east): rows of orange and green trees
+  for (let x=35;x<=42;x+=2) for (let y=22;y<=25;y+=3) tallTree(x, y, (x/2+y)%2===0);
+  // groves: north-west, north-east, middle-east, south
+  for (let i=0;i<26;i++) tallTree(4+Math.floor(rnd()*9), 6+Math.floor(rnd()*3), rnd()<0.25);
+  for (let i=0;i<26;i++) tallTree(24+Math.floor(rnd()*9), 6+Math.floor(rnd()*2), rnd()<0.25);
+  for (let i=0;i<22;i++) tallTree(14+Math.floor(rnd()*4), 6+Math.floor(rnd()*3), false);
+  for (let i=0;i<30;i++) tallTree(4+Math.floor(rnd()*30), 14+Math.floor(rnd()*2), rnd()<0.3);
+  for (let i=0;i<24;i++) tallTree(13+Math.floor(rnd()*7), 22+Math.floor(rnd()*3), rnd()<0.3);
+  // forest border (left, right, top, bottom)
+  for (let y=0;y<H;y++) for (let x=0;x<3;x++) if (rnd()<0.9-x*0.18) smallTree(x,y,rnd()<0.2);
+  for (let y=0;y<H;y++) for (let x=W-3;x<W;x++) if (rnd()<0.9-(W-1-x)*0.18) smallTree(x,y,rnd()<0.2);
+  for (let x=3;x<W-3;x++) if (rnd()<0.55) smallTree(x,0,rnd()<0.25);
+  for (let x=3;x<W-3;x++) for (let y=H-2;y<H;y++) if (rnd()<0.8) smallTree(x,y,rnd()<0.25);
+  for (let x=0;x<W;x+=3) tallTree(x+Math.floor(rnd()*2), H-3, rnd()<0.3);
+  // centre of the map: dense trees on the open grass around the plaza and between the houses
+  for (let y=6;y<=22;y++) for (let x=11;x<=34;x++) {
+    if (!free(x,y)) continue;
+    const k = rnd();
+    if (k<0.22 && free(x,y,1,2)) tallTree(x, y, rnd()<0.3);
+    else if (k<0.60) smallTree(x, y, rnd()<0.3);
+    else if (k<0.72) bush(x, y);
+  }
+  // tree-lined avenues: tall trees beside the north-south roads
+  [19,21,12,14,32,34].forEach(x => { for (let y=3;y<=24;y+=2) if (rnd()<0.8) tallTree(x, y, rnd()<0.25); });
+  // hedgerows: a bush line along the back of each street
+  [4,12,20].forEach(y => { for (let x=3;x<=40;x++) if (rnd()<0.55) bush(x,y); });
+  // flower beds: little clusters of flowers and sprouts on free grass
+  for (let i=0;i<40;i++) { const x=Math.floor(rnd()*W), y=Math.floor(rnd()*H); if (free(x,y)) { t(0, 2, x, y); mk(x,y); } }
+  for (let i=0;i<24;i++) { const x=Math.floor(rnd()*W), y=Math.floor(rnd()*H); if (free(x,y)) { t(1,5,x,y); mk(x,y); } }
+  // scatter: bushes, small trees and mushrooms on remaining free grass
+  for (let i=0;i<260;i++) {
+    const x = Math.floor(rnd()*W), y = Math.floor(rnd()*H), k = rnd();
+    if (k<0.45) bush(x,y); else if (k<0.9) smallTree(x,y,rnd()<0.3); else if (free(x,y)) { t(2,5,x,y); mk(x,y); }
+  }
+
+  // ---- 7. avatars on the roads ----
+  const heroes = [
+    {r:7,c:0,x:14,y:13, ring:'#ef4444'},   // wizard
+    {r:8,c:1,x:26,y:5,  ring:'#3b82f6'},   // visored knight
+    {r:9,c:4,x:33,y:17, ring:'#22c55e'},   // headband
+    {r:7,c:4,x:20,y:14, ring:'#eab308'},   // barbarian (you), in the plaza
+  ];
+  heroes.forEach(h => {
+    g.strokeStyle=h.ring; g.lineWidth=0.7; g.beginPath();
+    g.ellipse(h.x*T+8, h.y*T+14, 6, 2.2, 0, 0, Math.PI*2); g.stroke();
+    d(h.r,h.c,h.x,h.y);
+  });
+  g.fillStyle='#fff'; g.beginPath(); const mx=20*T+8, my=14*T-1;
+  g.moveTo(mx-3,my-4); g.lineTo(mx+3,my-4); g.lineTo(mx,my); g.fill();
+  g.fillStyle='rgba(34,211,238,0.9)';
+  [[20,13],[20,15],[19,14],[21,14]].forEach(([x,y]) => { g.beginPath(); g.arc(x*T+8,y*T+8,1.5,0,Math.PI*2); g.fill(); });
+
+  // ---- 8. dusk tint + warm glows at the house doors and plaza ----
+  g.globalCompositeOperation='multiply'; g.fillStyle='rgba(95,80,165,0.42)'; g.fillRect(0,0,W*T,H*T);
+  g.globalCompositeOperation='lighter';
+  glows.concat([[20,13],[20,13]]).forEach(([gx,gy]) => {
+    const lx=gx*T+8, ly=gy*T+8;
+    const gr=g.createRadialGradient(lx,ly,0,lx,ly,34); gr.addColorStop(0,'rgba(255,170,60,0.38)'); gr.addColorStop(1,'rgba(255,170,60,0)');
+    g.fillStyle=gr; g.fillRect(lx-34,ly-34,68,68);
+  });
+  g.globalCompositeOperation='source-over';
+});
+</script>
