@@ -9,3 +9,9 @@ artifacts/
 typechain-types/
 coverage/
 .DS_Store
+
+# Raw downloaded asset packs (organized copies live in frontend/public/assets)
+_source-packs/
+
+# Terrain transition tiles: license unconfirmed, do not ship (see frontend/CREDITS.md)
+frontend/public/assets/tiles/transitions/
