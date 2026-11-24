@@ -5,22 +5,43 @@ export const GITHUB = 'https://github.com/Suganthan96/copycat'
 export const HERO_NAMES = ['mage', 'knight', 'ranger', 'brawler']
 export const heroSrc = (i: number) => `/landing/hero-${i}.png`
 
+// Landing buttons. The look and press mechanics (arrow icon box, inset glow, hover lift, press)
+// are adapted from:
+// From Uiverse.io by d4niz - https://uiverse.io/d4niz/good-octopus-19
+// MIT License, Copyright (c) d4niz (d4niz)
+// The styles are the scoped .cc-btn classes in index.css; colours stay the landing page's own.
 const btnBase =
-  'inline-flex min-h-[48px] items-center justify-center rounded-lg border-2 px-6 font-pixel text-[11px] leading-5 tracking-wide transition ' +
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern'
+  'cc-btn border-2 font-pixel text-[11px] leading-5 ' +
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern ' +
+  'disabled:pointer-events-none disabled:opacity-40'
 
-export function PrimaryButton({ children, onClick, className = '' }: { children: ReactNode; onClick: () => void; className?: string }) {
+function ArrowIcon() {
   return (
-    <button onClick={onClick} className={`${btnBase} border-lantern bg-lantern text-night hover:-translate-y-0.5 hover:bg-amber-400 ${className}`}>
+    <span className="cc-btn__icon" aria-hidden="true">
+      <svg height="24" width="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M0 0h24v24H0z" fill="none" />
+        <path d="M16.172 11l-5.364-5.364 1.414-1.414L20 12l-7.778 7.778-1.414-1.414L16.172 13H4v-2z" fill="currentColor" />
+      </svg>
+    </span>
+  )
+}
+
+interface BtnProps { children: ReactNode; onClick: () => void; className?: string; small?: boolean; disabled?: boolean }
+
+export function PrimaryButton({ children, onClick, className = '', small, disabled }: BtnProps) {
+  return (
+    <button onClick={onClick} disabled={disabled} className={`${btnBase} cc-btn--primary ${small ? 'cc-btn--sm text-[10px]' : ''} border-lantern bg-lantern text-night hover:bg-amber-400 ${className}`}>
       {children}
+      <ArrowIcon />
     </button>
   )
 }
 
-export function SecondaryButton({ children, onClick, className = '' }: { children: ReactNode; onClick: () => void; className?: string }) {
+export function SecondaryButton({ children, onClick, className = '', small, disabled }: BtnProps) {
   return (
-    <button onClick={onClick} className={`${btnBase} border-cream/40 bg-night/40 text-cream hover:-translate-y-0.5 hover:border-lantern hover:text-lantern ${className}`}>
+    <button onClick={onClick} disabled={disabled} className={`${btnBase} cc-btn--secondary ${small ? 'cc-btn--sm text-[10px]' : ''} border-cream/40 bg-night/40 text-cream hover:border-lantern hover:text-lantern ${className}`}>
       {children}
+      <ArrowIcon />
     </button>
   )
 }

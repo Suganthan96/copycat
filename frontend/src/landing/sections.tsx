@@ -19,11 +19,14 @@ export function Header({ onPlayers }: { onPlayers: () => void }) {
   return (
     <header className={`fixed inset-x-0 top-0 z-30 transition-colors duration-300 ${solid ? 'border-b border-cream/10 bg-night2/95 backdrop-blur' : 'bg-transparent'}`}>
       <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between px-4">
-        <a href="#top" className="font-pixel text-sm text-lantern focus-visible:outline focus-visible:outline-2 focus-visible:outline-lantern">COPYCAT</a>
+        <a href="#top" className="flex items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern">
+          <img src="/brand/logo-mark.svg" alt="" className="h-10 w-auto sm:h-12" draggable={false} />
+          <img src="/brand/logo-word.svg?v=3" alt="Copycat" className="h-4 w-auto sm:h-5" draggable={false} />
+        </a>
         <nav className="flex items-center gap-6 text-xl">
           <a href="#how" className="hidden text-cream/80 hover:text-lantern sm:inline">How to play</a>
           <a href={GITHUB} target="_blank" rel="noreferrer" className="hidden text-cream/80 hover:text-lantern sm:inline">GitHub</a>
-          <PrimaryButton onClick={onPlayers} className="!min-h-[40px] !px-4 !text-[10px]">PLAY</PrimaryButton>
+          <PrimaryButton onClick={onPlayers} small>PLAY</PrimaryButton>
         </nav>
       </div>
     </header>
@@ -48,7 +51,7 @@ export function Hero({ onPlayers, onBots }: PlayProps) {
   }, [])
 
   return (
-    <section id="top" className="relative flex min-h-[100svh] items-center justify-center overflow-hidden px-4 pb-16 pt-24">
+    <section id="top" className="relative flex min-h-[100svh] items-center justify-center overflow-hidden px-4 pb-12 pt-24">
       {/* the real village, dimmed to dusk */}
       <div className="absolute inset-0" aria-hidden="true">
         <img src="/landing/village.webp" alt="" className="cc-drift h-full w-full object-cover" fetchPriority="high" />
@@ -57,26 +60,27 @@ export function Hero({ onPlayers, onBots }: PlayProps) {
         <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-night" />
       </div>
 
-      <div className="relative z-10 flex max-w-3xl flex-col items-center text-center">
-        <h1 className="font-pixel text-[20px] leading-[1.55] text-cream sm:text-[28px] md:text-[40px] md:leading-[1.35]">
-          ONE OF US IS WEARING A <span className="text-lantern">STOLEN FACE.</span>
+      {/* the whole group (title, text, buttons, villagers) is centred on the screen */}
+      <div className="relative z-10 flex max-w-[960px] flex-col items-center text-center">
+        <h1 className="flex w-full justify-center">
+          <img src="/brand/logo-word.svg?v=3" alt="Copycat" className="block h-9 w-auto drop-shadow-[0_6px_16px_rgba(0,0,0,0.6)] sm:h-12 md:h-14" draggable={false} />
         </h1>
-        <p className="mt-6 max-w-xl text-2xl leading-8 text-cream/85">
-          A 4-player game of bluffing and deduction. Roles and votes stay sealed, so nobody can cheat.
+        <p className="mt-5 max-w-[880px] text-balance text-2xl leading-7 text-cream/85">
+          A four-player social deduction game where one of you is a clone, wearing another player's face. Bluff, challenge and vote to find the fake. Even the server doesn't know who it is.
         </p>
 
-        <div className="mt-9 w-full sm:w-auto">
+        <div className="mt-7 w-full sm:w-auto">
           <PlayButtons onPlayers={onPlayers} onBots={onBots} />
         </div>
-        <p className="mt-4 text-xl text-cream/60">Try it with bots right now, no sign-up.</p>
+        <p className="mt-3 text-lg text-cream/60">Try it with bots right now, no sign-up.</p>
 
-        <div className="mt-12 flex items-end justify-center gap-4 sm:gap-8" role="img" aria-label="Four villagers: a mage, a knight, a ranger and a brawler.">
+        <div className="mt-8 flex items-end justify-center gap-4 sm:gap-8" role="img" aria-label="Four villagers: a mage, a knight, a ranger and a brawler.">
           {HERO_NAMES.map((name, i) => (
             <img
               key={name}
               src={heroSrc(i)}
               alt=""
-              className={`h-20 w-auto select-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.5)] sm:h-28 ${glitching === i ? 'cc-glitch' : ''}`}
+              className={`h-16 w-auto select-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.5)] sm:h-24 ${glitching === i ? 'cc-glitch' : ''}`}
               draggable={false}
             />
           ))}
@@ -119,8 +123,8 @@ const ACTIONS = [
     keys: <span className="grid grid-cols-3 gap-1"><span /><Keycap>W</Keycap><span /><Keycap>A</Keycap><Keycap>S</Keycap><Keycap>D</Keycap></span>,
     text: 'Walk the village in 8 directions. Press two keys to go diagonally.',
   },
-  { name: 'CHALLENGE', who: 'Everyone, once per game', keys: <Keycap>C</Keycap>, lock: true, text: 'Next to someone, ask them one secret trait. Only you see MATCH or MISMATCH.' },
-  { name: 'ANSWER', who: 'Everyone', keys: <MouseIcon />, text: 'When someone challenges you, pick your answer. The Copycat has to bluff.' },
+  { name: 'CHALLENGE', who: 'Everyone, once (win it back at a station)', keys: <Keycap>C</Keycap>, lock: true, text: 'Next to someone, ask them one secret trait. They answer, the Copycat has to bluff, and only you see MATCH or MISMATCH.' },
+  { name: 'STATIONS', who: 'Everyone, each once per round', keys: <Keycap>F</Keycap>, text: 'Shoot your Rune at the archery range, pour your Colour into the cauldron, ring the bell your Number. HIT or MISS shows over your head for all to see.' },
   { name: 'COPY', who: 'Copycat only, unlimited', keys: <Keycap>E</Keycap>, copycat: true, text: 'Take their face and learn one of their traits. The lanterns go out and everyone is scattered.' },
   { name: 'SPOT THE GLITCH', who: 'Everyone', keys: <EyeIcon />, text: 'At the end of each round the Copycat flickers half the time. No marker stays behind.' },
   { name: 'VOTE', who: 'Everyone', keys: <MouseIcon />, lock: true, text: 'At the meetings after rounds 3 and 6, send someone away or skip. Ballots stay sealed.' },

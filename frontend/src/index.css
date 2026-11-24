@@ -54,3 +54,48 @@ html { scroll-behavior: smooth; }
   .cc-drift, .cc-glitch, .cc-glitch-loop { animation: none; }
   .cc-reveal { opacity: 1; transform: none; transition: none; }
 }
+
+/* ---------------------------------------------------------------- landing buttons
+   From Uiverse.io by d4niz - https://uiverse.io/d4niz/good-octopus-19
+   MIT License, Copyright (c) d4niz (d4niz)
+   Adapted: scoped as .cc-btn, sizes in px for the pixel font, colours kept from the
+   landing buttons (each variant sets its own inset / glow / edge shadow colours). */
+.cc-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  height: 48px;
+  padding-left: 20px;
+  padding-right: 60px;
+  border-radius: 15px;
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  box-shadow: inset 0 0 1.6em -0.6em var(--cc-btn-inset);
+  transition: transform 0.15s, box-shadow 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.cc-btn__icon {
+  position: absolute;
+  right: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  width: 36px;
+  border-radius: 12px;
+  box-shadow: 0.1em 0.1em 0.6em 0.2em var(--cc-btn-glow);
+  transition: all 0.3s;
+}
+.cc-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px var(--cc-btn-edge);
+}
+.cc-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px var(--cc-btn-edge);
+}
+.cc-btn--primary { --cc-btn-inset: #b45309; --cc-btn-glow: #fcd34d; --cc-btn-edge: #92400e; }
+.cc-btn--secondary { --cc-btn-inset: #000000; --cc-btn-glow: rgba(243, 233, 210, 0.35); --cc-btn-edge: #b45309; }
+.cc-btn--sm { height: 40px; padding-left: 14px; padding-right: 48px; border-radius: 12px; }
+.cc-btn--sm .cc-btn__icon { height: 30px; width: 30px; right: 4px; border-radius: 9px; }
+.cc-btn--sm .cc-btn__icon svg { width: 18px; height: 18px; }
