@@ -15,3 +15,42 @@ canvas {
   image-rendering: pixelated;
   display: block;
 }
+
+html { scroll-behavior: smooth; }
+
+/* ---------------- landing page motion (all of it stops with reduced motion) ---------------- */
+@keyframes cc-drift {
+  from { transform: scale(1.12) translate3d(-2%, 0, 0); }
+  to   { transform: scale(1.12) translate3d(2%, -1%, 0); }
+}
+.cc-drift { animation: cc-drift 30s ease-in-out infinite alternate; }
+
+/* a stolen face flickering: purple / cyan split, a jolt sideways, a blink */
+@keyframes cc-glitch {
+  0%, 100% { filter: none; transform: translateX(0); opacity: 1; }
+  15% { filter: drop-shadow(-4px 0 #c084fc) drop-shadow(4px 0 #22d3ee); transform: translateX(-3px); }
+  30% { opacity: 0.45; transform: translateX(3px) skewX(-6deg); }
+  45% { filter: drop-shadow(4px 0 #c084fc) drop-shadow(-4px 0 #22d3ee); transform: translateX(-2px); opacity: 1; }
+  60% { opacity: 0.6; transform: translateX(2px) skewX(5deg); }
+  80% { filter: drop-shadow(-2px 0 #c084fc) drop-shadow(2px 0 #22d3ee); transform: translateX(0); opacity: 1; }
+}
+.cc-glitch { animation: cc-glitch 0.6s steps(6) 1; }
+.cc-glitch-loop { animation: cc-glitch-cycle 4s steps(40) infinite; }
+/* the same flicker squeezed into the first 15% of a 4 s loop (the Copycat card) */
+@keyframes cc-glitch-cycle {
+  0%, 15%, 100% { filter: none; transform: translateX(0); opacity: 1; }
+  3% { filter: drop-shadow(-4px 0 #c084fc) drop-shadow(4px 0 #22d3ee); transform: translateX(-3px); }
+  6% { opacity: 0.45; transform: translateX(3px) skewX(-6deg); }
+  9% { filter: drop-shadow(4px 0 #c084fc) drop-shadow(-4px 0 #22d3ee); transform: translateX(-2px); opacity: 1; }
+  12% { opacity: 0.6; transform: translateX(2px) skewX(5deg); }
+}
+
+/* sections fade up once as they scroll into view */
+.cc-reveal { opacity: 0; transform: translateY(12px); transition: opacity 0.6s ease, transform 0.6s ease; }
+.cc-reveal.cc-in { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .cc-drift, .cc-glitch, .cc-glitch-loop { animation: none; }
+  .cc-reveal { opacity: 1; transform: none; transition: none; }
+}
