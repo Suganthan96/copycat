@@ -33,19 +33,21 @@ export interface IsoPainter {
   sprite: (o: Obj) => IsoSprite
   /** view 0..8 = S, SSW, SW, WSW, W, WNW, NW, NNW, N (mirror for the east side = 16 directions); step = walk frame (-1, 0, 1) */
   heroSprite: (i: number, marker?: boolean, view?: number, step?: number) => IsoSprite
+  /** a standing hero painted `scale` times larger (sharp art for the landing page) */
+  heroHiRes: (i: number, view?: number, scale?: number) => HTMLCanvasElement
 }
 
 const hashXY = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0
 const hashStr = (str: string) => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0 }
 
 /** Static preview: ground + every sprite composited into one big canvas. */
-export function renderIso(map: VillageMap, seed = 7): IsoCanvas {
+export function renderIso(map: VillageMap, seed = 7, heroes = true): IsoCanvas {
   const p = createIsoPainter(map, seed)
   const canvas = p.paintGround()
   const ctx = canvas.getContext('2d')!
   const items = [
     ...p.objects.map(o => ({ d: p.depthOf(o), spr: p.sprite(o), at: p.C(o.x, o.y) })),
-    ...map.spawns.map((sp, i) => ({ d: sp.x + sp.y + 0.5, spr: p.heroSprite(i, i === YOU), at: p.C(sp.x, sp.y) })),
+    ...(heroes ? map.spawns : []).map((sp, i) => ({ d: sp.x + sp.y + 0.5, spr: p.heroSprite(i, i === YOU), at: p.C(sp.x, sp.y) })),
   ].sort((a, b) => a.d - b.d)
   for (const it of items) ctx.drawImage(it.spr.canvas, it.at[0] - it.spr.ax, it.at[1] - it.spr.ay)
   return { canvas, toScreen: (x, y) => { const [sx, sy] = p.C(x, y); return { sx, sy } } }
@@ -148,7 +150,19 @@ export function createIsoPainter(map: VillageMap, seed = 7): IsoPainter {
   const heroSprite = (i: number, marker = false, view = 2, step = 0) =>
     paintSprite(`hero|${i}|${marker}|${view}|${step}`, [46, 150, 46, 24], C(0, 0), () => drawHero(0, 0, i, marker, view, step))
 
-  return { W, H, C, toTile, paintGround, objects, depthOf, sprite, heroSprite }
+  const heroHiRes = (i: number, view = 2, scale = 3) => {
+    const [l, t, r, btm] = [46, 150, 46, 24]
+    const { c, ctx } = newCtx((l + r) * scale, (t + btm) * scale)
+    const at = C(0, 0)
+    ctx.scale(scale, scale)
+    ctx.translate(l - at[0], t - at[1])
+    g = ctx
+    s = (hashStr(`hero|${i}`) % 2147483646) + 1
+    drawHero(0, 0, i, false, view, 0)
+    return c
+  }
+
+  return { W, H, C, toTile, paintGround, objects, depthOf, sprite, heroSprite, heroHiRes }
 
   // ------------------------------------------------------------------ ground
   function paintGround(): HTMLCanvasElement {
