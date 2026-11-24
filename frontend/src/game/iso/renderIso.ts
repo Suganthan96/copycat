@@ -608,6 +608,60 @@ export function createIsoPainter(map: VillageMap, seed = 7): IsoPainter {
         g.beginPath(); g.moveTo(cx - 11, cy - 4); g.lineTo(cx, cy - 12); g.moveTo(cx + 11, cy - 4); g.lineTo(cx, cy - 12); g.stroke()
         return
       }
+      // ---------------------------------------------------------- activity stations (bigger than props)
+      case 'archery': {
+        // a straw butt on an A-frame stand, target face toward the camera, two arrows already in it
+        line(cx - 14, cy + 2, cx - 6, cy - 30, '#7a4f2a', 3)
+        line(cx + 14, cy + 2, cx + 6, cy - 30, '#7a4f2a', 3)
+        ellipse(cx, cy - 34, 20, 21, '#d9b65c')                     // straw
+        ellipse(cx, cy - 34, 16, 17, '#f3ecd8', null)
+        ellipse(cx, cy - 34, 12, 12.5, '#d23b3b', null)
+        ellipse(cx, cy - 34, 8, 8.4, '#3a7bd5', null)
+        ellipse(cx, cy - 34, 4, 4.2, '#f2c230', null)
+        for (const [ax, ay, ex, ey] of [[-3, -38, -16, -46], [5, -29, 17, -33]]) {
+          line(cx + ax, cy + ay, cx + ex, cy + ey, '#a8703c', 1.6)
+          poly([[cx + ex, cy + ey - 3], [cx + ex + (ex < 0 ? -5 : 5), cy + ey], [cx + ex, cy + ey + 3]], '#f3ecd8', INK, 1)
+        }
+        return
+      }
+      case 'cauldron': {
+        // a black pot on a little fire, bubbling; coloured bottles waiting beside it
+        poly([[cx - 6, cy + 2], [cx - 2, cy - 10], [cx + 2, cy - 4], [cx + 6, cy - 12], [cx + 9, cy + 2]], '#f08a30')
+        line(cx - 15, cy + 2, cx - 11, cy - 10, '#3a3346', 2)
+        line(cx + 15, cy + 2, cx + 11, cy - 10, '#3a3346', 2)
+        ellipse(cx, cy - 18, 18, 14, '#3a3346')                     // pot
+        ellipse(cx, cy - 27, 17, 6.5, '#2b2536')                    // rim
+        ellipse(cx, cy - 27, 13.5, 4.6, '#7ee05a', null)            // brew
+        for (const [bx, by, r] of [[-5, -29, 2.6], [4, -28, 2], [0, -34, 1.8], [7, -36, 1.4]]) {
+          circle(cx + bx, cy + by, r, '#c8f7a8')
+        }
+        const bottles = ['#d23b3b', '#3a7bd5', '#f2c230', '#9b59d0']
+        bottles.forEach((col, k) => {
+          const bx = cx + 22 + k * 7, by = cy - 2 + k * 3.5
+          rr(bx - 3, by - 11, 6, 10, 2, col, INK, 1.2)
+          rr(bx - 1.4, by - 15, 2.8, 4, 1, '#c9b08a', INK, 1)
+        })
+        g.save(); g.globalCompositeOperation = 'lighter'
+        const gr = g.createRadialGradient(cx, cy - 20, 0, cx, cy - 20, 48)
+        gr.addColorStop(0, 'rgba(126,224,90,0.28)'); gr.addColorStop(1, 'rgba(126,224,90,0)')
+        g.fillStyle = gr; g.fillRect(cx - 48, cy - 68, 96, 96); g.restore()
+        return
+      }
+      case 'bell': {
+        // a golden bell hanging from a wooden frame, with its pull-rope
+        line(cx - 18, cy + 2, cx - 18, cy - 58, '#7a4f2a', 3.4)
+        line(cx + 18, cy + 2, cx + 18, cy - 58, '#7a4f2a', 3.4)
+        poly([[cx - 24, cy - 56], [cx + 24, cy - 56], [cx + 24, cy - 62], [cx - 24, cy - 62]], '#a8703c')
+        poly([[cx - 26, cy - 62], [cx, cy - 72], [cx + 26, cy - 62]], '#c0503d')
+        line(cx, cy - 56, cx, cy - 50, '#5b5468', 1.4)
+        poly([[cx - 6, cy - 50], [cx + 6, cy - 50], [cx + 9, cy - 34], [cx + 13, cy - 26], [cx - 13, cy - 26], [cx - 9, cy - 34]], '#f2c230')
+        ellipse(cx, cy - 26, 13, 3.6, '#d49a1c')
+        circle(cx, cy - 23, 2.4, '#8a6514')
+        poly([[cx - 3, cy - 46], [cx - 1, cy - 46], [cx - 4, cy - 31], [cx - 6, cy - 31]], '#fbe58a', null)   // shine
+        g.strokeStyle = '#c9b08a'; g.lineWidth = 1.6
+        g.beginPath(); g.moveTo(cx + 2, cy - 22); g.quadraticCurveTo(cx + 8, cy - 10, cx + 4, cy - 2); g.stroke()
+        return
+      }
       case 'bow': case 'tool': {
         g.strokeStyle = INK; g.lineWidth = 4
         g.beginPath(); g.moveTo(cx - 8, cy - 2); g.lineTo(cx + 8, cy - 18); g.stroke()

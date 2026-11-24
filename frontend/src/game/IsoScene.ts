@@ -1,15 +1,16 @@
 import Phaser from 'phaser'
 import { HEROES, YOU } from './characters'
-import { MAP_W, MAP_H, generateVillage, type VillageMap } from './mapData'
+import { MAP_W, MAP_H, generateVillage, type Station, type VillageMap } from './mapData'
 import { createIsoPainter, type IsoPainter, type IsoSprite } from './iso/renderIso'
-import type { Match } from './match'
+import { STATIONS, type Match } from './match'
+import { footstep, play, type Sfx } from './sound'
 
 // Playable isometric village.
 //  - ground is one baked texture; every tree/house/prop is its own image, depth-sorted by x+y,
 //    so heroes walk behind and in front of things correctly
 //  - heroes have 16 facing directions: they turn smoothly through each in-between pose, face
 //    where they walk, and face whoever they talk to; 3-frame walk cycle
-//  - move with WASD / arrow keys (two keys = diagonal); E = Copy, C = Challenge
+//  - move with WASD / arrow keys (two keys = diagonal); E = Copy, C = Challenge, F = use a station
 //  - the match rules live in match.ts; this scene shows them on the map and drives the bots
 
 const STEP_MS = 190
@@ -52,7 +53,8 @@ export class IsoScene extends Phaser.Scene {
   private match!: Match
   private avatars: Avatar[] = []
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys
-  private wasd!: Record<'W' | 'A' | 'S' | 'D' | 'E' | 'C', Phaser.Input.Keyboard.Key>
+  private wasd!: Record<'W' | 'A' | 'S' | 'D' | 'E' | 'C' | 'F', Phaser.Input.Keyboard.Key>
+  private stationRing!: Phaser.GameObjects.Graphics
   private marker!: Phaser.GameObjects.Triangle
   private reachRing!: Phaser.GameObjects.Graphics
   private unsubs: (() => void)[] = []
@@ -75,6 +77,7 @@ export class IsoScene extends Phaser.Scene {
     if (!this.textures.exists('iso-ground')) this.textures.addCanvas('iso-ground', p.paintGround())
     this.add.image(0, 0, 'iso-ground').setOrigin(0).setDepth(-10)
     this.reachRing = this.add.graphics().setDepth(-4)
+    this.stationRing = this.add.graphics().setDepth(-4)
     for (const o of p.objects) {
       const [sx, sy] = p.C(o.x, o.y)
       this.place(p.sprite(o), sx, sy).setDepth(p.depthOf(o))
@@ -112,7 +115,8 @@ export class IsoScene extends Phaser.Scene {
 
     // input
     this.cursors = this.input.keyboard!.createCursorKeys()
-    this.wasd = this.input.keyboard!.addKeys('W,A,S,D,E,C') as typeof this.wasd
+    this.wasd = this.input.keyboard!.addKeys('W,A,S,D,E,C,F') as typeof this.wasd
+    this.wasd.F.on('down', () => { this.faceStation(); this.match.startActivity() })
     this.wasd.E.on('down', () => { this.faceEachOther(); this.match.youCopy() })
     this.wasd.C.on('down', () => { this.faceEachOther(); this.match.askChallenge() })
 
@@ -124,6 +128,7 @@ export class IsoScene extends Phaser.Scene {
       this.match.on('meeting', () => this.seatForMeeting()),
       this.match.on('marks', () => this.refreshBadges()),
       this.match.on('reset', () => this.scene.restart()),
+      this.match.on('activity', (id, hit, k) => this.activityShown(this.avatars[id], hit === 1, STATIONS[k])),
     ]
     const unhook = () => { this.unsubs.forEach(u => u()); this.unsubs = [] }
     this.events.once('shutdown', unhook)
@@ -234,6 +239,7 @@ export class IsoScene extends Phaser.Scene {
     a.tx = nx
     a.ty = ny
     a.moving = true
+    this.stepSound(a)
     this.pose(a, a.foot)
     this.time.delayedCall(duration / 2, () => this.pose(a, 0))
     a.foot = a.foot === 1 ? -1 : 1
@@ -245,6 +251,14 @@ export class IsoScene extends Phaser.Scene {
         done?.()
       },
     })
+  }
+
+  /** your steps are clear; other villagers' steps fade with distance (you can hear someone coming) */
+  private stepSound(a: Avatar) {
+    const you = this.avatars[YOU]
+    if (!you) return
+    const vol = a === you ? 0.8 : Math.max(0, 1 - Math.hypot(a.tx - you.tx, a.ty - you.ty) / 9) * 0.45
+    footstep(vol, a.foot === 1 ? 1 : -1)
   }
 
   /** face another hero (or a spot) at its exact angle, not just the nearest grid direction */
@@ -272,6 +286,16 @@ export class IsoScene extends Phaser.Scene {
 
   private botThink(a: Avatar) {
     const goal = this.match.goalFor(a.id)
+    if (goal?.kind === 'activity') {
+      const st = this.map.stations.find(x => x.kind === goal.station)!
+      if (this.nextTo(a, st)) {
+        this.turnToward(a, { tx: st.x, ty: st.y })
+        this.time.delayedCall(450, () => { if (!this.busy) this.match.botAct(a.id) })   // a moment to "play"
+        return
+      }
+      this.walk(a, this.findPath(a, (x, y) => this.nextTo({ tx: x, ty: y }, st), 5000).slice(0, 8))
+      return
+    }
     if (goal) {
       const t = this.avatars[goal.target]
       if (this.touching(a, t)) {
@@ -297,6 +321,35 @@ export class IsoScene extends Phaser.Scene {
       if (s && !this.busy && !this.match.paused) this.stepTo(a, s.x, s.y, next)
     }
     next()
+  }
+
+  // ---------------------------------------------------------------- stations
+  private nextTo(a: { tx: number; ty: number }, st: Station) {
+    return Math.max(Math.abs(a.tx - st.x), Math.abs(a.ty - st.y)) <= 1
+  }
+
+  private faceStation() {
+    const k = this.match.state.station
+    const st = k && this.map.stations.find(x => x.kind === k)
+    if (st) this.turnToward(this.avatars[YOU], { tx: st.x, ty: st.y })
+  }
+
+  /** HIT / MISS floats up over the player's head: whoever is looking at that spot sees it */
+  private activityShown(a: Avatar, hit: boolean, kind: Station['kind']) {
+    const st = this.map.stations.find(x => x.kind === kind)
+    if (st) this.turnToward(a, { tx: st.x, ty: st.y })
+    const txt = this.add.text(a.img.x, a.img.y - 100, hit ? 'HIT!' : 'MISS', {
+      fontFamily: '"Press Start 2P", monospace', fontSize: '15px',
+      color: hit ? '#6ee7a0' : '#ff6b6b', stroke: '#2a1330', strokeThickness: 5,
+    }).setOrigin(0.5, 1).setDepth(1002)
+    this.tweens.add({ targets: txt, y: txt.y - 34, alpha: { from: 1, to: 0 }, delay: 1300, duration: 900, ease: 'Sine.in', onComplete: () => txt.destroy() })
+    // sounds: the station's own sound, then the hit / miss sting - quieter the further away it is
+    const you = this.avatars[YOU]
+    const vol = a === you ? 1 : Math.max(0, 1 - Math.hypot(a.tx - you.tx, a.ty - you.ty) / 14)
+    if (vol <= 0.05) return
+    const sfx: Record<Station['kind'], Sfx> = { archery: 'shoot', cauldron: 'brew', bell: 'strike' }
+    play(sfx[kind], vol)
+    this.time.delayedCall(kind === 'archery' ? 260 : 380, () => play(hit ? 'hit' : 'miss', vol * 0.8))
   }
 
   // ---------------------------------------------------------------- match effects
@@ -339,6 +392,8 @@ export class IsoScene extends Phaser.Scene {
   private blackout() {
     this.busy = true
     const cam = this.cameras.main
+    play('copy', 0.9)                                   // a face was stolen...
+    this.time.delayedCall(120, () => play('lightsOut'))  // ...and the lanterns go out
     cam.fadeOut(450, 8, 6, 20)
     cam.once('camerafadeoutcomplete', () => {
       this.tweens.killTweensOf(this.avatars.map(a => a.img))
@@ -347,6 +402,7 @@ export class IsoScene extends Phaser.Scene {
       this.refreshBadges()
       this.time.delayedCall(500, () => {
         cam.fadeIn(700, 8, 6, 20)
+        play('lightsOn', 0.8)
         cam.once('camerafadeincomplete', () => { this.busy = false })
       })
     })
@@ -396,6 +452,16 @@ export class IsoScene extends Phaser.Scene {
       }
     }
     this.match.setReach(reach ? reach.id : null)
+
+    // which station are you next to? (a person in reach comes first: the ring only shows one thing)
+    const near = !this.busy && st.phase === 'play' ? this.map.stations.find(x => this.nextTo(you, x)) ?? null : null
+    this.match.setStation(near ? near.kind : null)
+    this.stationRing.clear()
+    if (near && this.match.canActivity(YOU, near.kind)) {
+      const [cx, cy] = this.painter.C(near.x, near.y)
+      this.stationRing.lineStyle(4, 0xf59e0b, 0.55 + Math.sin(time / 160) * 0.3)
+      this.stationRing.strokeEllipse(cx, cy + 1, 58, 26)
+    }
     this.reachRing.clear()
     const me = st.players[YOU]
     if (reach && (this.match.canChallenge(YOU, reach.id) || this.match.canCopy(YOU, reach.id))) {

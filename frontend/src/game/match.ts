@@ -14,10 +14,15 @@
 //             challenger learns MATCH / MISMATCH.
 //  Glitch     end of each round: 50% chance the Copycat's stolen face flickers. No marker is left
 //             behind and the log doesn't say who - you have to see it happen.
+//  Activities archery / cauldron / bell near the plaza, each once per round. Each tests one trait of the
+//             face you wear in public (HIT / MISS floats over your head); a HIT gives your challenge back.
+//             See activities.ts.
 //  Meetings   after rounds 3 and 6: sealed vote. Copycat out = Crew win. Innocent out = Copycat wins.
 //             Tie = nobody out. Copycat still around after round 6 = Copycat wins.
 
 import { HEROES, YOU } from './characters'
+import { ACTIVITIES, BOT_TIMING } from './activities'
+import type { StationKind } from './mapData'
 
 export const SLOTS = ['Rune', 'Colour', 'Number'] as const
 export const VALUES: string[][] = [
@@ -39,6 +44,7 @@ export interface Player {
   challengeUsed: boolean
   known: (number | null)[]      // what this player knows about the traits of the face they wear
   marks: Record<number, Mark>   // private challenge results (only this player sees them)
+  done: StationKind[]           // activities used this round
 }
 
 export type Modal =
@@ -50,6 +56,11 @@ export type Modal =
   | { kind: 'tally'; votes: Record<number, number | null>; eliminated: number | null; final: boolean }
   | { kind: 'end' }
   | { kind: 'wait'; text: string }          // online: you acted, waiting on someone else
+  | { kind: 'activity'; station: StationKind; result: ActivityResult | null }   // the mini-game
+
+/** how an activity went: hit, or why it missed */
+export interface ActivityResult { hit: boolean; wrong: boolean; late: boolean; regained: boolean }
+export interface ActivityEvent { round: number; by: number; station: StationKind; choice: number; hit: boolean }
 
 export interface LogLine { id: number; round: number; text: string; tone: 'info' | 'alert' | 'private' }
 export interface CopyEvent { round: number; by: number; target: number; look: number; slot: number }
@@ -73,18 +84,28 @@ export interface MatchState {
   faces: number[][]             // faces[look] = [rune, colour, number]
   players: Player[]
   glitches: number[]            // public glitch count per player entity (reset by a blackout)
+  misses: number[]              // public activity misses per player entity (reset by a blackout)
   reach: number | null          // the avatar YOU can touch right now (reported by the map)
+  station: StationKind | null   // the activity station YOU stand next to (reported by the map)
   modal: Modal | null
   log: LogLine[]
   copies: CopyEvent[]
   challenges: ChallengeEvent[]
   votes: VoteEvent[]
+  activities: ActivityEvent[]
   winner: 'crew' | 'copycat' | null
   endReason: string
 }
 
 // 'move' and 'sync' are online only: another avatar stepped / snap everything to the server's state
-export type MatchEvent = 'look' | 'blackout' | 'glitch' | 'meeting' | 'marks' | 'reset' | 'move' | 'sync'
+// 'activity' (id, hit 1/0, station index): someone used a station
+export type MatchEvent = 'look' | 'blackout' | 'glitch' | 'meeting' | 'marks' | 'reset' | 'move' | 'sync' | 'activity'
+export const STATIONS: StationKind[] = ['archery', 'cauldron', 'bell']
+
+/** what a bot is walking toward this round */
+export type BotGoal =
+  | { kind: 'copy' | 'challenge'; target: number }
+  | { kind: 'activity'; station: StationKind }
 export type Listener = (...args: number[]) => void
 
 /** what the screens and the map need from a match, whether it runs locally with bots or on the server */
@@ -97,6 +118,11 @@ export interface MatchLike {
   on(ev: MatchEvent, fn: Listener): () => void
   dispose(): void
   setReach(id: number | null): void
+  setStation(kind: StationKind | null): void
+  canActivity(by: number, kind: StationKind | null): boolean
+  startActivity(): void
+  /** YOU picked `choice` and stopped the timing bar (`timed` = inside the gold zone) */
+  finishActivity(choice: number, timed: boolean): void
   canCopy(by: number, target: number | null): boolean
   canChallenge(by: number, target: number | null): boolean
   revealRole(): void
@@ -114,7 +140,7 @@ export interface MatchLike {
   /** you stepped onto a tile (online: tell the server) */
   moved(x: number, y: number): void
   // bots (local only)
-  goalFor(id: number): { kind: 'copy' | 'challenge'; target: number } | undefined
+  goalFor(id: number): BotGoal | undefined
   botAct(id: number): void
 }
 
@@ -129,7 +155,7 @@ export class Match implements MatchLike {
   private timer: number | null = null
   private logId = 0
   // bots' plan for this round: who they are walking toward, and why
-  private goals = new Map<number, { kind: 'copy' | 'challenge'; target: number }>()
+  private goals = new Map<number, BotGoal>()
 
   /** roundSeconds: 40 normally; `?play&fast` uses 10 for quick demos */
   constructor(private roundSeconds = ROUND_SECONDS) { this.deal() }
@@ -166,14 +192,15 @@ export class Match implements MatchLike {
       challengeUsed: false,
       known: i === copycat ? [null, null, null] : [...faces[i]],
       marks: {},
+      done: [],
     }))
     this.goals.clear()
     this.state = {
       me: YOU, pos: [], net: null,
       phase: 'intro', round: 1, timeLeft: this.roundSeconds, faces, players,
-      glitches: HEROES.map(() => 0), reach: null,
+      glitches: HEROES.map(() => 0), misses: HEROES.map(() => 0), reach: null, station: null,
       modal: { kind: 'intro', revealed: false },
-      log: [], copies: [], challenges: [], votes: [], winner: null, endReason: '',
+      log: [], copies: [], challenges: [], votes: [], activities: [], winner: null, endReason: '',
     }
     this.logId = 0
     this.say('You arrive in the village. One of the four is wearing a stolen face.')
@@ -212,6 +239,51 @@ export class Match implements MatchLike {
     if (this.state.reach !== id) this.commit({ reach: id })
   }
 
+  setStation(kind: StationKind | null) {
+    if (this.state.station !== kind) this.commit({ station: kind })
+  }
+
+  // ------------------------------------------------------------ activities (activities.ts)
+  canActivity(by: number, kind: StationKind | null) {
+    return kind !== null && !this.state.players[by].done.includes(kind)
+  }
+
+  /** YOU press F next to a station: open its mini-game */
+  startActivity() {
+    const k = this.state.station
+    if (this.paused || !this.canActivity(YOU, k)) return
+    this.commit({ modal: { kind: 'activity', station: k!, result: null } })
+  }
+
+  finishActivity(choice: number, timed: boolean) {
+    const m = this.state.modal
+    if (m?.kind !== 'activity' || m.result) return
+    const result = this.resolveActivity(YOU, m.station, choice, timed)
+    this.commit({ modal: { ...m, result } })
+  }
+
+  private resolveActivity(id: number, station: StationKind, choice: number, timed: boolean): ActivityResult {
+    const p = this.state.players[id]
+    const slot = ACTIVITIES[station].slot
+    const wrong = choice !== this.state.faces[p.look][slot]
+    const hit = !wrong && timed
+    const regained = hit && p.challengeUsed
+    p.done = [...p.done, station]
+    if (regained) p.challengeUsed = false
+    if (!hit) this.state.misses = this.state.misses.map((n, i) => (i === id ? n + 1 : n))
+    this.state.players = [...this.state.players]
+    this.state.activities = [...this.state.activities, { round: this.state.round, by: id, station, choice, hit }]
+    if (id === YOU) {
+      const what = ACTIVITIES[station].name
+      this.say(hit
+        ? `${what}: HIT!${regained ? ' Your challenge is ready again.' : ''}`
+        : `${what}: MISS (${wrong ? 'wrong answer' : 'bad timing'}). Anyone watching saw it.`, 'private')
+    }
+    this.commit()
+    this.emit('activity', id, hit ? 1 : 0, STATIONS.indexOf(station))
+    return { hit, wrong, late: !timed, regained }
+  }
+
   // ------------------------------------------------------------ timer / rounds
   private startTimer() {
     this.stopTimer()
@@ -238,6 +310,7 @@ export class Match implements MatchLike {
 
   private nextRound() {
     const round = this.state.round + 1
+    this.state.players = this.state.players.map(p => ({ ...p, done: [] }))
     this.commit({ phase: 'play', round, timeLeft: this.roundSeconds, modal: null })
     this.say(`Round ${round} begins.`)
     this.planBots()
@@ -277,6 +350,7 @@ export class Match implements MatchLike {
       pl.marks = Object.fromEntries(Object.entries(pl.marks).filter(([id]) => !blurred.has(Number(id))))
     })
     this.state.glitches = this.state.glitches.map(() => 0)
+    this.state.misses = this.state.misses.map(() => 0)
     this.state.players = [...this.state.players]
     this.say(`🕯 The lanterns go out... When they come back, there are TWO ${this.lookName(t.look)}s!`, 'alert')
     if (by === YOU) this.say(`You copied the ${this.lookName(t.look)} and learned its ${SLOTS[slot]}: ${VALUES[slot][p.known[slot]!]}.`, 'private')
@@ -337,7 +411,8 @@ export class Match implements MatchLike {
 
   closeModal() {
     const m = this.state.modal
-    if (m && (m.kind === 'ask' || m.kind === 'result')) this.commit({ modal: null })
+    // an activity can be left before playing it (nothing used), or closed after its result
+    if (m && (m.kind === 'ask' || m.kind === 'result' || m.kind === 'activity')) this.commit({ modal: null })
   }
 
   // ------------------------------------------------------------ YOU: copy whoever is in reach
@@ -365,7 +440,15 @@ export class Match implements MatchLike {
         const dupes = others.filter(o => others.some(x => x.id !== o.id && x.look === o.look) || o.look === p.look)
         const pool = !p.isCopycat && dupes.length ? dupes : others
         this.goals.set(p.id, { kind: 'challenge', target: pickOne(pool).id })
+        continue
       }
+      // otherwise maybe visit a station. A crew bot can try any; the Copycat bot prefers the one
+      // trait it knows, and only sometimes risks a station it would have to guess (staying away
+      // from every station would look odd too)
+      const open = STATIONS.filter(k => !p.done.includes(k))
+      const safe = open.filter(k => !p.isCopycat || p.known[ACTIVITIES[k].slot] !== null)
+      const pool = safe.length && (!p.isCopycat || Math.random() < 0.85) ? safe : open
+      if (pool.length && Math.random() < 0.55) this.goals.set(p.id, { kind: 'activity', station: pickOne(pool) })
     }
   }
 
@@ -376,6 +459,13 @@ export class Match implements MatchLike {
     const goal = this.goals.get(id)
     if (!goal || this.paused) return
     this.goals.delete(id)
+    if (goal.kind === 'activity') {
+      const p = this.state.players[id]
+      if (!this.canActivity(id, goal.station)) return
+      const choice = p.known[ACTIVITIES[goal.station].slot] ?? rand(8)    // the Copycat guesses
+      this.resolveActivity(id, goal.station, choice, Math.random() < BOT_TIMING)
+      return
+    }
     if (goal.kind === 'copy') { this.copy(id, goal.target); return }
     const slot = rand(3)
     if (goal.target === YOU) {
@@ -410,6 +500,10 @@ export class Match implements MatchLike {
     const trusted = (o: Player) => p.marks[o.id] === 'match'
     const dupes = others.filter(o => !trusted(o) && this.state.players.some(x => x.id !== o.id && x.look === o.look))
     if (dupes.length) return pickOne(dupes).id
+    // a public miss at a station is a softer clue (it may just be bad timing)
+    const missy = others.filter(o => !trusted(o) && this.state.misses[o.id] > 0 && Math.random() < 0.3)
+      .sort((a, b) => this.state.misses[b.id] - this.state.misses[a.id])
+    if (missy.length) return missy[0].id
     // bots don't always notice a glitch either
     const glitchy = others.filter(o => !trusted(o) && this.state.glitches[o.id] > 0 && Math.random() < 0.5)
       .sort((a, b) => this.state.glitches[b.id] - this.state.glitches[a.id])

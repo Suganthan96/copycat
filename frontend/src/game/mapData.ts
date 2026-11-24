@@ -21,6 +21,11 @@ export type PropType =
   | 'sign' | 'barrel' | 'bucket' | 'cart' | 'hive' | 'target' | 'log' | 'bow' | 'tool'
   | 'table' | 'stool' | 'anvil' | 'chest' | 'well'
   | 'campfire' | 'tent' | 'stump' | 'boat' | 'crate'
+  | StationKind                                         // the three activity stations
+
+/** activity stations (see activities.ts): stand next to one and press F */
+export type StationKind = 'archery' | 'cauldron' | 'bell'
+export interface Station { kind: StationKind; x: number; y: number }
 export type Obj =
   | { kind: 'house'; x: number; y: number; w: number; h: number; roof: 'red' | 'slate'; wall: 'stone' | 'wood'; tall: boolean }
   | { kind: 'tree'; x: number; y: number; big: boolean; autumn: boolean; snowy?: boolean }
@@ -37,6 +42,7 @@ export interface VillageMap {
   spawns: { x: number; y: number }[]
   ground: Ground[][]          // ground[y][x]
   objects: Obj[]
+  stations: Station[]
 }
 
 // Kenney sheet tile -> semantic prop type
@@ -143,6 +149,21 @@ export function generateVillage(seed = 21): VillageMap {
   patch(39, 28, 9, 4)    // market (S of plaza)
   patch(29, 40, 7, 4)    // campsite (S)
 
+  // ================================================================ activity stations
+  // each sits in the middle of its own 5x5 dirt clearing near the plaza, reserved before houses and
+  // trees go down, so it can always be reached from every side
+  const stations: Station[] = [
+    { kind: 'archery', x: 26, y: 20 },     // west of the plaza
+    { kind: 'cauldron', x: 44, y: 21 },    // east of the plaza
+    { kind: 'bell', x: 39, y: 16 },        // north of the plaza
+  ]
+  for (const st of stations) {
+    patch(st.x - 2, st.y - 2, 5, 5)
+    mark(st.x - 2, st.y - 2, 5, 5, false)  // keep the clearing empty...
+    mark(st.x, st.y)                       // ...except the station itself, which blocks walking
+    objects.push({ kind: 'prop', x: st.x, y: st.y, type: st.kind })
+  }
+
   // ================================================================ roads spanning the world
   const path = (x: number, y: number) => {
     if (!inMap(x, y)) return
@@ -195,6 +216,8 @@ export function generateVillage(seed = 21): VillageMap {
   // place a house whose door tile is (doorX, doorY); stub = extra path tiles linking door to the road
   const tryHouse = (x: number, y: number, isTall: boolean, stub: [number, number][] = []) => {
     const h = isTall ? 4 : 3
+    // keep the meadow north of the campsite open (no house between the forest house and the tents)
+    if (x + 2 >= 28 && x <= 34 && y + h - 1 >= 33 && y <= 37) return false
     if (!free(x - 1, y, 5, h) || !allGround(x - 1, y - 1, 5, h + 1, ['grass'])) return false
     if (!farFromHouses(x, y)) return false
     for (const [sx2, sy2] of stub) if (!['grass', 'path'].includes(gnd(sx2, sy2)) || (occ.has(key(sx2, sy2)) && gnd(sx2, sy2) !== 'path')) return false
@@ -210,6 +233,15 @@ export function generateVillage(seed = 21): VillageMap {
     }
     return true
   }
+  // a house right by the plaza (north-west corner), its door path joining the plaza
+  gable(31, 15, 4)
+  path(33, 18)
+  houseAt.push([31, 15])
+  // a house in the forest south of the lower avenue, its path running east to the main road
+  gable(29, 27, 0)
+  for (let x = 31; x <= 35; x++) path(x, 30)
+  houseAt.push([29, 27])
+
   // north side of each horizontal road: door opens straight onto the road
   for (const [R, x0, x1] of [[12, 3, 62], [26, 3, 52], [38, 23, 48]] as const) {
     for (let x = x0; x < x1;) {
@@ -334,5 +366,5 @@ export function generateVillage(seed = 21): VillageMap {
   }
 
   const spawns = [{ x: 34, y: 20 }, { x: 38, y: 20 }, { x: 34, y: 25 }, { x: 38, y: 25 }]
-  return { ops, solid, glows, spawns, ground, objects }
+  return { ops, solid, glows, spawns, ground, objects, stations }
 }

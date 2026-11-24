@@ -68,7 +68,42 @@ This is a game that could not exist on a transparent chain.
 
 ---
 
-## 4. Fairness and verifiability
+## 4. Tactics: how to win
+
+These follow the rules as the game plays today (bots mode). Full rules: [GAMEDESIGN.md](./GAMEDESIGN.md).
+
+### 🛡 Crew
+
+1. **Prove yourself early at the stations.** In round 1, visit all three stations (archery, cauldron, bell). You know all your traits, so take your time on the timing bar and you'll HIT. Do it near other players so they see your HITs. Each HIT also gives back a used challenge, so you can spend a challenge early and earn it back.
+2. **Watch who avoids the stations.** At the start of the game the Copycat knows **none** of the traits of the face they wear, so every station is a 1-in-8 guess for them. Someone who keeps away from the stations in round 1 is suspicious.
+3. **Watch the last 5 seconds of every round.** When the clock ticks, the Copycat has a **50% chance to glitch** (flicker). Stand where you can see the most players. No marker stays behind, so you have to see it happen.
+4. **After the lights go out, challenge one of the two look-alikes.** The Copycat knows only **one** of the 3 traits of the face they just stole, and you don't know which one. Whatever trait you ask about, there's about a **70% chance** they fail with a ✗. Then go HIT a station to get your challenge back.
+5. **Remember what a blackout wipes.** A copy erases your results on the copier and on the person copied, because you can't tell those two apart anymore. Results on anyone else are **kept**: a ✓ on a third player still means you can trust them.
+6. **Voting.**
+   - At the round 3 meeting, if you're not sure, **skip**. A split vote sends nobody away and the game continues.
+   - At the **round 6 meeting you must vote someone.** If nobody is sent away, the Copycat wins.
+   - Always vote for a ✗ first, then a look-alike who missed at a station, then a look-alike who glitched.
+
+### 🐱 Copycat
+
+1. **Copy early.** At the start you know **0** traits, so any challenge on you fails. Your first copy teaches you one trait, so do it in round 1 or 2.
+2. **Copy right before a meeting.** Copying in the last seconds of round 3 or 6 means:
+   - there's a fresh look-alike nobody has had time to test;
+   - everyone's ✓/✗ results on you and your target are wiped;
+   - all glitch and miss counts reset to zero.
+
+   Bots vote for look-alikes when they're unsure, so there's a good chance the **real one gets voted out**, which is a win for you.
+3. **Copy to erase evidence.** If someone got a ✗ on you, **copy anyone right away**: the blackout erases that ✗ from their screen. Copying a player everyone trusts also erases their good results.
+4. **Only HIT where it's safe.** Your role card shows which trait you know. Use **only that station**, and do it **in front of people** so they see a HIT. If you must try another station, go when nobody is watching: only players nearby see HIT or MISS. If someone saw you MISS, say it was timing.
+5. **Hide when the round ends.** Your glitch can happen in the last seconds of a round, so be **far from everyone** then: behind a house or deep in the trees.
+6. **Answer challenges smartly.** If they ask about the trait you know, answer correctly and you get ✓, which makes you look real. Otherwise you have to guess, so try to avoid getting challenged: keep moving and don't stand still next to people.
+7. **Voting.** Always vote for **your look-alike** (the real owner of your face). At the last meeting, a **split vote is a win for you**: if nobody is sent away after round 6, you survive.
+
+**The short version:** the Crew should prove themselves early and watch everyone. The Copycat should copy late, hit only where safe, and hide at the end of each round.
+
+---
+
+## 5. Fairness and verifiability
 
 1. **Random Copycat:** `copycatIndex = FHE.randEuint8() % playerCount`, computed under encryption. Nobody, including the contract deployer, learns it.
 2. **Random traits and glitches:** drawn the same way, so the Copycat cannot predict which avatar will flicker.
@@ -77,7 +112,7 @@ This is a game that could not exist on a transparent chain.
 
 ---
 
-## 5. Architecture
+## 6. Architecture
 
 ```
 ┌──────────────┐  encrypted inputs + proof   ┌────────────────────────┐
@@ -102,7 +137,7 @@ This is a game that could not exist on a transparent chain.
 
 ---
 
-## 6. Repository layout
+## 7. Repository layout
 
 ```
 copycat/
@@ -118,7 +153,7 @@ copycat/
 
 ---
 
-## 7. Getting started (target workflow)
+## 8. Getting started (target workflow)
 
 ```bash
 # contracts
@@ -134,7 +169,7 @@ Environment variables go in `.env` (never commit it): Sepolia RPC URL, deployer 
 
 ---
 
-## 8. Frontend and art
+## 9. Frontend and art
 
 The arena is a **top-down 16×16 pixel-art** map. Top-down was chosen over isometric because the game is about *observing* avatars: a flat grid keeps every avatar readable, maps directly onto the 6×6 board, and is much faster to build. Mood comes from a dusk tint, lantern glows, cyan "encrypted" lock effects and a glitch animation for Copy.
 
@@ -160,7 +195,7 @@ Effects (glitch, shimmer, dusk tint) are written in code. Record every pack's au
 
 ---
 
-## 9. Hackathon checklist
+## 10. Hackathon checklist
 
 - [ ] Contract deployed on Sepolia
 - [ ] Frontend deployed, with a live demo link

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { createGame } from '../game/createGame'
 import { HEROES, YOU } from '../game/characters'
 import { Match, ROUNDS, SLOTS, VALUES, type MatchState } from '../game/match'
+import { ACTIVITIES, SWEEP_MS, TIMING_ZONE } from '../game/activities'
+import type { StationKind } from '../game/mapData'
+import { isMuted, onMuteChange, play, setMuted } from '../game/sound'
+import { useGameSounds } from '../game/useGameSounds'
 
 // The game page: the isometric village (Phaser) + the match HUD and screens (React).
 export default function Game({ onExit }: { onExit: () => void }) {
@@ -9,6 +13,7 @@ export default function Game({ onExit }: { onExit: () => void }) {
   // ?play&fast = 10-second rounds (demos / testing)
   const [match] = useState(() => new Match(new URLSearchParams(window.location.search).has('fast') ? 10 : undefined))
   const st = useSyncExternalStore(match.subscribe, match.getSnapshot)
+  useGameSounds(match, st)
 
   useEffect(() => {
     if (!mount.current) return
@@ -18,7 +23,8 @@ export default function Game({ onExit }: { onExit: () => void }) {
   }, [match])
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-night text-cream">
+    // every button clicks; the moves themselves have their own sounds (useGameSounds)
+    <div className="relative h-full w-full overflow-hidden bg-night text-cream" onClickCapture={e => { if ((e.target as HTMLElement).closest('button')) play('click', 0.45) }}>
       <div ref={mount} className="absolute inset-0" />
       <TopBar st={st} onExit={onExit} />
       {st.phase !== 'intro' && <RoleCard st={st} />}
@@ -48,8 +54,31 @@ function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
         {st.phase === 'play' && <span className={st.timeLeft <= 10 ? 'ml-3 text-red-400' : 'ml-3 text-cipher'}>⏱ {mm}</span>}
         {st.phase === 'meeting' && <span className="ml-3 text-lantern">MEETING</span>}
       </div>
-      <button onClick={onExit} className={`pointer-events-auto ${panel} px-3 py-2 font-pixel text-xs hover:border-lantern hover:text-lantern`}>EXIT</button>
+      <div className="flex gap-2">
+        <MuteButton />
+        <button onClick={onExit} className={`pointer-events-auto ${panel} px-3 py-2 font-pixel text-xs hover:border-lantern hover:text-lantern`}>EXIT</button>
+      </div>
     </div>
+  )
+}
+
+/** sound on / off (also the M key); remembered in this browser */
+function MuteButton() {
+  const muted = useSyncExternalStore(onMuteChange, isMuted)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'm' || e.key === 'M') setMuted(!isMuted()) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <button
+      onClick={() => setMuted(!muted)}
+      aria-label={muted ? 'Turn sound on (M)' : 'Turn sound off (M)'}
+      title={muted ? 'Sound off (M)' : 'Sound on (M)'}
+      className={`pointer-events-auto ${panel} px-3 py-2 font-pixel text-xs hover:border-lantern hover:text-lantern ${muted ? 'text-cream/50' : ''}`}
+    >
+      {muted ? '🔇' : '🔊'}
+    </button>
   )
 }
 
@@ -71,6 +100,7 @@ function RoleCard({ st }: { st: MatchState }) {
       <div className="mt-2 border-t border-cream/20 pt-2 text-base">
         {me.isCopycat && <div>Copy: <span className="text-purple-300">unlimited (E)</span></div>}
         <div>Challenge: {me.challengeUsed ? <span className="text-cream/40">used</span> : <span className="text-cipher">ready (C)</span>}</div>
+        <div className="text-cream/70">Stations (F): <span className="text-lantern">a HIT gives your challenge back</span></div>
       </div>
       <div className="mt-2 text-sm leading-5 text-cream/60">
         {me.isCopycat
@@ -102,8 +132,15 @@ function ActionBar({ st, match }: { st: MatchState; match: Match }) {
     <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
       <div className={`pointer-events-auto flex flex-wrap items-center justify-center gap-3 ${panel} px-4 py-2 text-lg`}>
         {t === null
-          ? <span className="text-cream/70">Walk next to someone to {me.isCopycat ? 'Copy or ' : ''}Challenge them</span>
+          ? st.station
+            ? <span>At the <b className="text-lantern">{ACTIVITIES[st.station].name.toLowerCase()}</b></span>
+            : <span className="text-cream/70">Walk next to someone to {me.isCopycat ? 'Copy or ' : ''}Challenge them, or to a station</span>
           : <span>Next to: <Face id={st.players[t].look} /></span>}
+        {st.station && (
+          <button className={btnMain} disabled={!match.canActivity(YOU, st.station)} onClick={() => match.startActivity()}>
+            {match.canActivity(YOU, st.station) ? `${ACTIVITIES[st.station].verb} (F)` : 'DONE THIS ROUND'}
+          </button>
+        )}
         {me.isCopycat && (
           <button className={`${btn} border-purple-300 text-purple-300 hover:bg-purple-300 hover:text-night`} disabled={!match.canCopy(YOU, t)} onClick={() => match.youCopy()}>
             COPY (E)
@@ -151,12 +188,12 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
                 <div className={`font-pixel text-base ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>{me.isCopycat ? 'COPYCAT' : 'CREW'}</div>
                 <div className="mt-2">You look like the <Face id={me.look} />.</div>
                 {me.isCopycat ? (
-                  <p className="mt-2 text-cream/80">This face is stolen: you don't know its traits. Stand next to someone and press <b>E</b> to copy their face and learn one of its secrets — as many times as you like. Careful: your stolen face may flicker at the end of a round. Get an innocent voted out, or survive all {ROUNDS} rounds.</p>
+                  <p className="mt-2 text-cream/80">This face is stolen: you don't know its traits. Stand next to someone and press <b>E</b> to copy their face and learn one of its secrets — as many times as you like. Careful: your stolen face may flicker at the end of a round. Get an innocent voted out, or survive all {ROUNDS} rounds. At the archery range, cauldron and bell (F) you have to prove a trait in public: you only know one, so choose carefully.</p>
                 ) : (
                   <>
                     <p className="mt-2 text-cream/80">Your secret traits (only you know them):</p>
                     <div className="mt-1 text-lantern">{SLOTS.map((s, i) => `${s}: ${VALUES[i][me.known[i]!]}`).join(' · ')}</div>
-                    <p className="mt-2 text-cream/80">Stand next to someone and press <b>C</b> to challenge them on a trait. Vote the Copycat out at a town meeting (after rounds 3 and 6).</p>
+                    <p className="mt-2 text-cream/80">Stand next to someone and press <b>C</b> to challenge them on a trait. Vote the Copycat out at a town meeting (after rounds 3 and 6). Visit the archery range, cauldron and bell (F) to prove your traits in public; a HIT gives your challenge back.</p>
                   </>
                 )}
               </div>
@@ -270,9 +307,97 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
       )
     }
 
+    case 'activity':
+      return <ActivityGame key={m.station} st={st} match={match} station={m.station} />
+
     case 'end':
       return <EndScreen st={st} match={match} />
   }
+}
+
+// ------------------------------------------------------------------ station mini-game
+// 1. pick your answer (the trait this station tests)  2. stop the sweeping marker inside the gold zone
+function ActivityGame({ st, match, station }: { st: MatchState; match: Match; station: StationKind }) {
+  const info = ACTIVITIES[station]
+  const me = st.players[YOU]
+  const known = me.known[info.slot]
+  const result = st.modal?.kind === 'activity' ? st.modal.result : null
+  const [choice, setChoice] = useState<number | null>(null)
+  const [zone] = useState(() => 0.12 + Math.random() * (0.76 - TIMING_ZONE))
+  const [pos, setPos] = useState(0)
+  const posRef = useRef(0)
+  const stopped = useRef(false)
+
+  // the marker sweeps left -> right -> left until you stop it
+  useEffect(() => {
+    if (choice === null || result) return
+    const t0 = performance.now()
+    let raf = 0
+    const tick = (now: number) => {
+      const ph = ((now - t0) % SWEEP_MS) / SWEEP_MS
+      posRef.current = ph < 0.5 ? ph * 2 : 2 - ph * 2
+      setPos(posRef.current)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [choice, result])
+
+  const stop = () => {
+    if (choice === null || result || stopped.current) return
+    stopped.current = true
+    const p = posRef.current
+    match.finishActivity(choice, p >= zone && p <= zone + TIMING_ZONE)
+  }
+  useEffect(() => {
+    if (choice === null || result) return
+    const onKey = (e: KeyboardEvent) => { if (e.code === 'Space' || e.code === 'KeyF' || e.code === 'Enter') { e.preventDefault(); stop() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  // the result stays up a moment, then the village carries on
+  useEffect(() => {
+    if (!result) return
+    const id = window.setTimeout(() => match.closeModal(), 1700)
+    return () => clearTimeout(id)
+  }, [result, match])
+
+  return (
+    <Modal>
+      <Title>{info.name.toUpperCase()}</Title>
+      {result ? (
+        <div className="py-4 text-center">
+          <div className={`font-pixel text-2xl ${result.hit ? 'text-green-300' : 'text-red-400'}`}>{result.hit ? 'HIT!' : 'MISS'}</div>
+          <p className="mt-3 text-cream/80">
+            {result.hit ? (result.regained ? 'Your challenge is ready again (C).' : 'Everyone watching saw you hit it.')
+              : result.wrong ? 'Wrong answer. Anyone watching saw the miss.' : 'Right answer, bad timing. Anyone watching saw the miss.'}
+          </p>
+        </div>
+      ) : choice === null ? (
+        <>
+          <p>{info.pick}</p>
+          <p className="mt-1 text-cream/60">
+            {known === null ? "You don't know this trait of your face... guess, or walk away." : 'Your real answer is highlighted. Anyone nearby will see if you hit or miss, not your answer.'}
+          </p>
+          <div className="mt-4 grid grid-cols-4 gap-2">
+            {VALUES[info.slot].map((v, i) => (
+              <button key={v} className={i === known ? btnMain : btnGhost} onClick={() => { play('aim', 0.6); setChoice(i) }}>{v}</button>
+            ))}
+          </div>
+          <button className={`${btnGhost} mt-3 w-full`} onClick={() => match.closeModal()}>WALK AWAY</button>
+        </>
+      ) : (
+        <>
+          <p>Stop the marker inside the gold zone. Press <b>SPACE</b> or click.</p>
+          <button onClick={stop} className="relative mt-4 block h-10 w-full overflow-hidden rounded border-2 border-cream/40 bg-night2" aria-label={`${info.verb} now`}>
+            <span className="absolute inset-y-0 bg-lantern/70" style={{ left: `${zone * 100}%`, width: `${TIMING_ZONE * 100}%` }} />
+            <span className="absolute inset-y-0 w-1.5 -translate-x-1/2 bg-cream shadow-[0_0_8px_rgba(255,255,255,0.8)]" style={{ left: `${pos * 100}%` }} />
+          </button>
+          <button className={`${btnMain} mt-4 w-full py-3`} onClick={stop}>{info.verb}! ({VALUES[info.slot][choice]})</button>
+        </>
+      )}
+    </Modal>
+  )
 }
 
 function EndScreen({ st, match }: { st: MatchState; match: Match }) {

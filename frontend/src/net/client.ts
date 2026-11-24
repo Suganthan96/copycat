@@ -142,6 +142,11 @@ export class NetMatch implements MatchLike {
   dispose() { this.listeners.clear() }
 
   setReach(id: number | null) { if (this.local.reach !== id) { this.local.reach = id; this.commit() } }
+  // activities aren't on the online server yet: the stations are there, but can't be used online
+  setStation() {}
+  canActivity() { return false }
+  startActivity() {}
+  finishActivity() {}
   canCopy(by: number, target: number | null) {
     const p = this.state.players
     return target !== null && by === this.state.me && p[by].isCopycat && p[target].look !== p[by].look

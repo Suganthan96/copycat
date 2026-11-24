@@ -149,14 +149,18 @@ export class Game {
         challengeUsed: r === v ? this.p[r].challengeUsed : false,
         known: r === v || over ? this.p[r].known : [null, null, null],
         marks: r === v ? pubKeys(this.p[r].marks) : {},
+        done: [],                                    // activities: not online yet
       })),
       glitches: HEROES.map(() => 0),
+      misses: HEROES.map(() => 0),
       reach: null,
+      station: null,
       modal: this.modalFor(this.p[v].modal),
       log: this.log.filter(l => l.to === null || l.to === v).slice(-40).map(({ to: _to, ...l }) => l),
       copies: over ? this.copies : [],
       challenges: over ? this.challenges : [],
       votes: over ? this.votes : [],
+      activities: [],
       winner: this.winner,
       endReason: this.endReason,
     }
