@@ -15,7 +15,7 @@ const btnBase =
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern ' +
   'disabled:pointer-events-none disabled:opacity-40'
 
-function ArrowIcon() {
+export function ArrowIcon() {
   return (
     <span className="cc-btn__icon" aria-hidden="true">
       <svg height="24" width="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">

@@ -6,6 +6,7 @@ import { ACTIVITIES, SWEEP_MS, TIMING_ZONE } from '../game/activities'
 import type { StationKind } from '../game/mapData'
 import { isMuted, onMuteChange, play, setMuted } from '../game/sound'
 import { useGameSounds } from '../game/useGameSounds'
+import { ArrowIcon } from '../landing/ui'
 
 // The game page: the isometric village (Phaser) + the match HUD and screens (React).
 export default function Game({ onExit }: { onExit: () => void }) {
@@ -40,9 +41,13 @@ const look = (id: number) => HEROES[id]
 const Dot = ({ id }: { id: number }) => <span className="inline-block h-3 w-3 shrink-0 rounded-full border border-night" style={{ background: look(id).css }} />
 const Face = ({ id }: { id: number }) => <span className="inline-flex items-center gap-1.5"><Dot id={id} />{look(id).name}</span>
 const panel = 'rounded border-2 border-cream/30 bg-night/85 backdrop-blur-sm'
-const btn = 'rounded border-2 px-3 py-1.5 font-pixel text-[10px] leading-4 transition disabled:cursor-not-allowed disabled:opacity-35'
-const btnMain = `${btn} border-lantern text-lantern hover:bg-lantern hover:text-night`
-const btnGhost = `${btn} border-cream/40 text-cream hover:border-lantern hover:text-lantern`
+// in-game buttons share the landing page's .cc-btn look (inset glow, hover lift, press; see index.css)
+const btn = 'cc-btn cc-btn--game border-2 font-pixel text-[10px] leading-4 disabled:pointer-events-none disabled:opacity-35'
+const btnMain = `${btn} cc-btn--primary border-lantern bg-lantern text-night hover:bg-amber-400`
+const btnGhost = `${btn} cc-btn--secondary border-cream/40 bg-night/40 text-cream hover:border-lantern hover:text-lantern`
+const btnCopy = `${btn} cc-btn--copy border-purple-300 bg-purple-300 text-night hover:bg-purple-200`
+/** a full-width call to action, with the landing page's arrow box */
+const btnBig = `${btnMain} cc-btn--big w-full`
 
 function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
   const mm = `${Math.floor(st.timeLeft / 60)}:${String(st.timeLeft % 60).padStart(2, '0')}`
@@ -56,7 +61,7 @@ function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
       </div>
       <div className="flex gap-2">
         <MuteButton />
-        <button onClick={onExit} className={`pointer-events-auto ${panel} px-3 py-2 font-pixel text-xs hover:border-lantern hover:text-lantern`}>EXIT</button>
+        <button onClick={onExit} className={`pointer-events-auto ${btnGhost}`}>EXIT</button>
       </div>
     </div>
   )
@@ -142,7 +147,7 @@ function ActionBar({ st, match }: { st: MatchState; match: Match }) {
           </button>
         )}
         {me.isCopycat && (
-          <button className={`${btn} border-purple-300 text-purple-300 hover:bg-purple-300 hover:text-night`} disabled={!match.canCopy(YOU, t)} onClick={() => match.youCopy()}>
+          <button className={btnCopy} disabled={!match.canCopy(YOU, t)} onClick={() => match.youCopy()}>
             COPY (E)
           </button>
         )}
@@ -181,7 +186,7 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
           <p>Four villagers. One of them is the <b className="text-purple-300">Copycat</b> — wearing a stolen face.</p>
           <p className="mt-2 text-cream/70">Your role was sealed when the cards were dealt. Only you can open it.</p>
           {!m.revealed ? (
-            <button className={`${btnMain} mt-4 w-full py-3`} onClick={() => match.revealRole()}>🔒 DECRYPT MY ROLE</button>
+            <button className={`${btnBig} mt-4`} onClick={() => match.revealRole()}>🔒 DECRYPT MY ROLE<ArrowIcon /></button>
           ) : (
             <>
               <div className={`mt-4 rounded border-2 p-4 text-center ${me.isCopycat ? 'border-purple-300' : 'border-cipher'}`}>
@@ -197,7 +202,7 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
                   </>
                 )}
               </div>
-              <button className={`${btnMain} mt-4 w-full py-3`} onClick={() => match.begin()}>START ROUND 1</button>
+              <button className={`${btnBig} mt-4`} onClick={() => match.begin()}>START ROUND 1<ArrowIcon /></button>
             </>
           )}
         </Modal>
@@ -227,7 +232,7 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
               : 'Wrong answer! A real owner always knows their own face. This one is very likely the Copycat.'}
           </p>
           <p className="mt-2 text-sm text-cipher">🔒 Only you saw this result. It's marked over their head on your screen.</p>
-          <button className={`${btnMain} mt-4 w-full`} onClick={() => match.closeModal()}>OK</button>
+          <button className={`${btnBig} mt-4`} onClick={() => match.closeModal()}>OK<ArrowIcon /></button>
         </Modal>
       )
 
@@ -276,7 +281,7 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
               Skip — nobody this time
             </button>
           </div>
-          <button className={`${btnMain} mt-4 w-full py-3`} disabled={m.choice === undefined} onClick={() => match.castVote()}>🔒 CAST SEALED VOTE</button>
+          <button className={`${btnBig} mt-4`} disabled={m.choice === undefined} onClick={() => match.castVote()}>🔒 CAST SEALED VOTE<ArrowIcon /></button>
         </Modal>
       )
 
@@ -300,9 +305,9 @@ function Screens({ st, match }: { st: MatchState; match: Match }) {
               ? m.final ? 'No majority — and that was the last meeting...' : 'No majority. Nobody is sent away. The game goes on.'
               : <>The village sends away a <Face id={st.players[m.eliminated].look} />{m.eliminated === YOU ? ' — that was you!' : '.'}</>}
           </p>
-          <button className={`${btnMain} mt-4 w-full`} onClick={() => match.afterTally()}>
+          <button className={`${btnBig} mt-4`} onClick={() => match.afterTally()}>
             {m.eliminated === null && !m.final ? `START ROUND ${st.round + 1}` : 'REVEAL EVERYTHING'}
-          </button>
+          <ArrowIcon /></button>
         </Modal>
       )
     }
@@ -393,7 +398,7 @@ function ActivityGame({ st, match, station }: { st: MatchState; match: Match; st
             <span className="absolute inset-y-0 bg-lantern/70" style={{ left: `${zone * 100}%`, width: `${TIMING_ZONE * 100}%` }} />
             <span className="absolute inset-y-0 w-1.5 -translate-x-1/2 bg-cream shadow-[0_0_8px_rgba(255,255,255,0.8)]" style={{ left: `${pos * 100}%` }} />
           </button>
-          <button className={`${btnMain} mt-4 w-full py-3`} onClick={stop}>{info.verb}! ({VALUES[info.slot][choice]})</button>
+          <button className={`${btnBig} mt-4`} onClick={stop}>{info.verb}! ({VALUES[info.slot][choice]})<ArrowIcon /></button>
         </>
       )}
     </Modal>
@@ -440,7 +445,7 @@ function EndScreen({ st, match }: { st: MatchState; match: Match }) {
         </div>
       ))}
 
-      <button className={`${btnMain} mt-5 w-full py-3`} onClick={() => match.restart()}>PLAY AGAIN</button>
+      <button className={`${btnBig} mt-5`} onClick={() => match.restart()}>PLAY AGAIN<ArrowIcon /></button>
     </Modal>
   )
 }

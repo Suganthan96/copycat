@@ -99,3 +99,8 @@ html { scroll-behavior: smooth; }
 .cc-btn--sm { height: 40px; padding-left: 14px; padding-right: 48px; border-radius: 12px; }
 .cc-btn--sm .cc-btn__icon { height: 30px; width: 30px; right: 4px; border-radius: 9px; }
 .cc-btn--sm .cc-btn__icon svg { width: 18px; height: 18px; }
+/* in-game sizes: compact, centred, no arrow box; --big adds the arrow box back for full-width actions */
+.cc-btn--game { height: auto; min-height: 36px; padding: 8px 14px; border-radius: 12px; justify-content: center; text-align: center; }
+.cc-btn--big { min-height: 48px; padding: 12px 60px; border-radius: 15px; }
+.cc-btn--copy { --cc-btn-inset: #6d28d9; --cc-btn-glow: #ddd6fe; --cc-btn-edge: #5b21b6; }
+.cc-btn:disabled { transform: none; box-shadow: none; }
