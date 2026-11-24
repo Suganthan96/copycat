@@ -1,16 +1,20 @@
-// Placeholder landing page. The real one will be designed later.
-export default function Landing({ onPlay }: { onPlay: () => void }) {
+import { Header, Hero, Steps, Actions, Roles, FairPlay, ClosingBand, Footer } from '../landing/sections'
+
+// The landing page. Layout, copy and visual rules come from the "Copycat - Landing Page Plan" doc.
+// It loads no game code: Phaser and the map download only after a Play button is pressed.
+export default function Landing({ onPlayers, onBots }: { onPlayers: () => void; onBots: () => void }) {
   return (
-    <main className="flex h-full flex-col items-center justify-center gap-6 bg-night px-4 text-center">
-      <h1 className="font-pixel text-3xl text-lantern md:text-5xl">COPYCAT</h1>
-      <p className="max-w-md text-2xl text-cream">Someone here is wearing a stolen face.</p>
-      <p className="text-xl text-cipher">🔒 Roles, votes and stakes are encrypted onchain</p>
-      <button
-        onClick={onPlay}
-        className="rounded border-4 border-lantern bg-night px-6 py-3 font-pixel text-sm text-lantern hover:bg-lantern hover:text-night"
-      >
-        ENTER THE VILLAGE
-      </button>
-    </main>
+    <div className="min-h-full bg-night text-cream">
+      <Header onPlayers={onPlayers} />
+      <main>
+        <Hero onPlayers={onPlayers} onBots={onBots} />
+        <Steps />
+        <Actions />
+        <Roles />
+        <FairPlay />
+        <ClosingBand onPlayers={onPlayers} onBots={onBots} />
+      </main>
+      <Footer />
+    </div>
   )
 }
