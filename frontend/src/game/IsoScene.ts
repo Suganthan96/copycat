@@ -1,8 +1,8 @@
 import Phaser from 'phaser'
-import { HEROES, YOU } from './characters'
+import { HEROES } from './characters'
 import { MAP_W, MAP_H, generateVillage, type Station, type VillageMap } from './mapData'
 import { createIsoPainter, type IsoPainter, type IsoSprite } from './iso/renderIso'
-import { STATIONS, type Match } from './match'
+import { STATIONS, type MatchLike } from './match'
 import { footstep, play, type Sfx } from './sound'
 
 // Playable isometric village.
@@ -50,7 +50,8 @@ interface Avatar {
 export class IsoScene extends Phaser.Scene {
   private map!: VillageMap
   private painter!: IsoPainter
-  private match!: Match
+  private match!: MatchLike
+  private get me() { return this.match.state.me }      // online your avatar changes after every blackout
   private avatars: Avatar[] = []
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys
   private wasd!: Record<'W' | 'A' | 'S' | 'D' | 'E' | 'C' | 'F', Phaser.Input.Keyboard.Key>
@@ -67,7 +68,7 @@ export class IsoScene extends Phaser.Scene {
   create() {
     // a game that is already being torn down (React dev mode mounts twice) must not hook into the match
     if ((this.game as unknown as { pendingDestroy: boolean }).pendingDestroy) return
-    this.match = this.registry.get('match') as Match
+    this.match = this.registry.get('match') as MatchLike
     this.avatars = []
     this.map = generateVillage()
     this.painter = createIsoPainter(this.map)
@@ -88,23 +89,24 @@ export class IsoScene extends Phaser.Scene {
       for (let view = 0; view <= 8; view++) for (const step of [-1, 0, 1]) this.textureFor(p.heroSprite(i, false, view, step))
     })
     HEROES.forEach((_, i) => {
-      const sp = this.map.spawns[i]
+      const sp = this.match.state.pos[i] ?? this.map.spawns[i]      // online: shared positions
+      const face = this.match.state.players[i].look
       const [sx, sy] = p.C(sp.x, sp.y)
-      const img = this.place(p.heroSprite(i, false, 0), sx, sy).setDepth(sp.x + sp.y + 0.5)
+      const img = this.place(p.heroSprite(face, false, 0), sx, sy).setDepth(sp.x + sp.y + 0.5)
       const label = (color: string) => this.add.text(sx, sy, '', {
         fontFamily: '"Press Start 2P", monospace', fontSize: '13px', color, stroke: '#2a1330', strokeThickness: 5,
       }).setOrigin(0.5, 1).setDepth(1001)
       this.avatars.push({
-        id: i, look: i, tx: sp.x, ty: sp.y, homeX: sp.x, homeY: sp.y, img,
+        id: i, look: face, tx: sp.x, ty: sp.y, homeX: sp.x, homeY: sp.y, img,
         badge: label('#ffffff'), seat: label('#f59e0b').setVisible(false),
         dir: 0, want: 0, turnAt: 0, step: 0, foot: 1, moving: false,
       })
     })
-    const you = this.avatars[YOU]
+    const you = this.avatars[this.me]
     this.marker = this.add.triangle(you.img.x, you.img.y - 76, 0, 0, 16, 0, 8, 10, 0xffffff)
       .setStrokeStyle(2.5, 0x2a1330).setDepth(1000)
 
-    this.avatars.forEach((a, i) => { if (i !== YOU) this.scheduleBot(a) })
+    if (!this.match.online) this.avatars.forEach((a, i) => { if (i !== this.me) this.scheduleBot(a) })
 
     // camera
     const cam = this.cameras.main
@@ -128,6 +130,8 @@ export class IsoScene extends Phaser.Scene {
       this.match.on('meeting', () => this.seatForMeeting()),
       this.match.on('marks', () => this.refreshBadges()),
       this.match.on('reset', () => this.scene.restart()),
+      this.match.on('move', id => this.remoteStep(this.avatars[id])),
+      this.match.on('sync', () => this.syncAll()),
       this.match.on('activity', (id, hit, k) => this.activityShown(this.avatars[id], hit === 1, STATIONS[k])),
     ]
     const unhook = () => { this.unsubs.forEach(u => u()); this.unsubs = [] }
@@ -156,6 +160,36 @@ export class IsoScene extends Phaser.Scene {
   private setLook(a: Avatar, look: number) {
     a.look = look
     this.pose(a, 0)
+  }
+
+  /** online: snap every avatar to the shared state (faces, positions, and who the camera follows) */
+  private syncAll() {
+    this.tweens.killTweensOf(this.avatars.map(a => a.img))
+    this.avatars.forEach((a, i) => {
+      a.moving = false
+      this.setLook(a, this.match.state.players[i].look)
+      const at = this.match.state.pos[i]
+      if (at) this.moveInstant(a, at.x, at.y)
+      this.face(a, 1, 1, true)
+    })
+    this.cameras.main.startFollow(this.avatars[this.me].img, true, 0.12, 0.12, 0, 40)
+    this.refreshBadges()
+  }
+
+  /** online: another player took a step (or the relay put us back) */
+  private remoteStep(a: Avatar) {
+    const at = this.match.state.pos[a.id]
+    if (!at || this.busy || (a.tx === at.x && a.ty === at.y)) return
+    const near = Math.max(Math.abs(at.x - a.tx), Math.abs(at.y - a.ty)) <= 1
+    if (!near || a.id === this.me) { this.tweens.killTweensOf(a.img); a.moving = false; this.moveInstant(a, at.x, at.y); return }
+    // several steps can arrive in a burst: finish the one in progress at once, then take the new one
+    if (a.moving) { this.tweens.killTweensOf(a.img); a.moving = false; this.moveInstant(a, a.tx, a.ty) }
+    this.stepTo(a, at.x, at.y, undefined, true)
+  }
+
+  /** online: steps that arrived while an animation was running */
+  private catchUp() {
+    if (this.match.online) this.avatars.forEach(a => { if (a.id !== this.me) this.remoteStep(a) })
   }
 
   private moveInstant(a: Avatar, x: number, y: number) {
@@ -228,10 +262,10 @@ export class IsoScene extends Phaser.Scene {
     this.pose(a)
   }
 
-  private stepTo(a: Avatar, nx: number, ny: number, done?: () => void) {
+  private stepTo(a: Avatar, nx: number, ny: number, done?: () => void, trusted = false) {
     const dx = nx - a.tx, dy = ny - a.ty
     this.face(a, dx, dy)                       // always turn, even if the way is blocked
-    if (!this.canStep(a.tx, a.ty, dx, dy, a)) { done?.(); return }
+    if (!trusted && !this.canStep(a.tx, a.ty, dx, dy, a)) { done?.(); return }
     // left/right diagonals cover twice the screen distance, so give them a bit longer
     const duration = dx && dy ? (dx === dy ? STEP_MS : STEP_MS * 1.4) : STEP_MS
     const [sx, sy] = this.painter.C(nx, ny)
@@ -239,6 +273,7 @@ export class IsoScene extends Phaser.Scene {
     a.tx = nx
     a.ty = ny
     a.moving = true
+    if (a.id === this.me) this.match.moved(nx, ny)
     this.stepSound(a)
     this.pose(a, a.foot)
     this.time.delayedCall(duration / 2, () => this.pose(a, 0))
@@ -255,7 +290,7 @@ export class IsoScene extends Phaser.Scene {
 
   /** your steps are clear; other villagers' steps fade with distance (you can hear someone coming) */
   private stepSound(a: Avatar) {
-    const you = this.avatars[YOU]
+    const you = this.avatars[this.me]
     if (!you) return
     const vol = a === you ? 0.8 : Math.max(0, 1 - Math.hypot(a.tx - you.tx, a.ty - you.ty) / 9) * 0.45
     footstep(vol, a.foot === 1 ? 1 : -1)
@@ -271,7 +306,7 @@ export class IsoScene extends Phaser.Scene {
   private faceEachOther() {
     const id = this.match.state.reach
     if (id === null) return
-    const you = this.avatars[YOU], t = this.avatars[id]
+    const you = this.avatars[this.me], t = this.avatars[id]
     this.turnToward(you, t)
     if (!t.moving) this.turnToward(t, you)
   }
@@ -331,7 +366,7 @@ export class IsoScene extends Phaser.Scene {
   private faceStation() {
     const k = this.match.state.station
     const st = k && this.map.stations.find(x => x.kind === k)
-    if (st) this.turnToward(this.avatars[YOU], { tx: st.x, ty: st.y })
+    if (st) this.turnToward(this.avatars[this.me], { tx: st.x, ty: st.y })
   }
 
   /** HIT / MISS floats up over the player's head: whoever is looking at that spot sees it */
@@ -344,7 +379,7 @@ export class IsoScene extends Phaser.Scene {
     }).setOrigin(0.5, 1).setDepth(1002)
     this.tweens.add({ targets: txt, y: txt.y - 34, alpha: { from: 1, to: 0 }, delay: 1300, duration: 900, ease: 'Sine.in', onComplete: () => txt.destroy() })
     // sounds: the station's own sound, then the hit / miss sting - quieter the further away it is
-    const you = this.avatars[YOU]
+    const you = this.avatars[this.me]
     const vol = a === you ? 1 : Math.max(0, 1 - Math.hypot(a.tx - you.tx, a.ty - you.ty) / 14)
     if (vol <= 0.05) return
     const sfx: Record<Station['kind'], Sfx> = { archery: 'shoot', cauldron: 'brew', bell: 'strike' }
@@ -355,7 +390,7 @@ export class IsoScene extends Phaser.Scene {
   // ---------------------------------------------------------------- match effects
   private refreshBadges() {
     const st = this.match.state
-    const marks = st.players[YOU].marks
+    const marks = st.players[this.me].marks
     for (const a of this.avatars) {
       const m = marks[a.id]
       // only your own private challenge result; glitches leave no marker
@@ -397,13 +432,16 @@ export class IsoScene extends Phaser.Scene {
     cam.fadeOut(450, 8, 6, 20)
     cam.once('camerafadeoutcomplete', () => {
       this.tweens.killTweensOf(this.avatars.map(a => a.img))
-      const spots = this.scatterTiles(this.avatars.length)
-      this.avatars.forEach((a, i) => { a.moving = false; this.moveInstant(a, spots[i][0], spots[i][1]); this.face(a, 1, 1, true) })
-      this.refreshBadges()
+      if (this.match.online) this.syncAll()
+      else {
+        const spots = this.scatterTiles(this.avatars.length)
+        this.avatars.forEach((a, i) => { a.moving = false; this.moveInstant(a, spots[i][0], spots[i][1]); this.face(a, 1, 1, true) })
+        this.refreshBadges()
+      }
       this.time.delayedCall(500, () => {
         cam.fadeIn(700, 8, 6, 20)
         play('lightsOn', 0.8)
-        cam.once('camerafadeincomplete', () => { this.busy = false })
+        cam.once('camerafadeincomplete', () => { this.busy = false; this.catchUp() })
       })
     })
   }
@@ -415,7 +453,8 @@ export class IsoScene extends Phaser.Scene {
     const seats: [number, number][] = [[34, 20], [38, 20], [34, 25], [38, 25]]
     const sx = (x: number, y: number) => x - y
     seats.sort((a, b) => sx(...a) - sx(...b))
-    const order = [...this.avatars].sort((a, b) => sx(a.tx, a.ty) - sx(b.tx, b.ty))
+    // online everyone must agree on the seats, so they go by avatar
+    const order = this.match.online ? [...this.avatars] : [...this.avatars].sort((a, b) => sx(a.tx, a.ty) - sx(b.tx, b.ty))
     order.forEach((a, i) => {
       const [x, y] = seats[i]
       const [px, py] = this.painter.C(x, y)
@@ -427,12 +466,13 @@ export class IsoScene extends Phaser.Scene {
       this.avatars.forEach(a => this.turnToward(a, { tx: PLAZA.x, ty: PLAZA.y }))     // everyone looks at the well
       this.match.seatsReady(order.map(a => a.id))
       this.busy = false
+      this.catchUp()
     })
   }
 
   // ---------------------------------------------------------------- frame
   update(time: number) {
-    const you = this.avatars[YOU]
+    const you = this.avatars[this.me]
     if (!you) return
     const st = this.match.state
     this.marker.setPosition(you.img.x, you.img.y - 76 + Math.sin(time / 220) * 3)
@@ -457,14 +497,14 @@ export class IsoScene extends Phaser.Scene {
     const near = !this.busy && st.phase === 'play' ? this.map.stations.find(x => this.nextTo(you, x)) ?? null : null
     this.match.setStation(near ? near.kind : null)
     this.stationRing.clear()
-    if (near && this.match.canActivity(YOU, near.kind)) {
+    if (near && this.match.canActivity(this.me, near.kind)) {
       const [cx, cy] = this.painter.C(near.x, near.y)
       this.stationRing.lineStyle(4, 0xf59e0b, 0.55 + Math.sin(time / 160) * 0.3)
       this.stationRing.strokeEllipse(cx, cy + 1, 58, 26)
     }
     this.reachRing.clear()
-    const me = st.players[YOU]
-    if (reach && (this.match.canChallenge(YOU, reach.id) || this.match.canCopy(YOU, reach.id))) {
+    const me = st.players[st.me]
+    if (reach && (this.match.canChallenge(st.me, reach.id) || this.match.canCopy(st.me, reach.id))) {
       const pulse = 0.55 + Math.sin(time / 160) * 0.3
       this.reachRing.lineStyle(4, me.isCopycat ? 0xc084fc : 0x22d3ee, pulse)
       this.reachRing.strokeEllipse(reach.img.x, reach.img.y + 1, 50, 22)

@@ -1,8 +1,8 @@
 import Phaser from 'phaser'
 import { IsoScene } from './IsoScene'
-import type { Match } from './match'
+import type { MatchLike } from './match'
 
-export function createGame(parent: HTMLElement, match: Match): Phaser.Game {
+export function createGame(parent: HTMLElement, match: MatchLike): Phaser.Game {
   return new Phaser.Game({
     type: Phaser.AUTO,
     parent,

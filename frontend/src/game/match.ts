@@ -51,15 +51,15 @@ export type Modal =
   | { kind: 'intro'; revealed: boolean }
   | { kind: 'ask'; target: number }
   | { kind: 'answer'; by: number; slot: number }
-  | { kind: 'result'; target: number; slot: number; claim: number; match: boolean }
+  | { kind: 'result'; target: number; slot: number; claim: number; match: boolean; face?: number }   // claim -1: the answer itself stays encrypted
   | { kind: 'meeting'; seats: number[]; choice: number | null | undefined }
-  | { kind: 'tally'; votes: Record<number, number | null>; eliminated: number | null; final: boolean }
+  | { kind: 'tally'; votes: Record<number, number | null>; eliminated: number | null; final: boolean; counts?: number[] }   // counts: onchain, only totals are opened
   | { kind: 'end' }
   | { kind: 'wait'; text: string }          // online: you acted, waiting on someone else
   | { kind: 'activity'; station: StationKind; result: ActivityResult | null }   // the mini-game
 
 /** how an activity went: hit, or why it missed */
-export interface ActivityResult { hit: boolean; wrong: boolean; late: boolean; regained: boolean }
+export interface ActivityResult { hit: boolean; wrong: boolean; late: boolean; regained: boolean; sealed?: boolean }   // sealed: onchain, shown when the round resolves
 export interface ActivityEvent { round: number; by: number; station: StationKind; choice: number; hit: boolean }
 
 export interface LogLine { id: number; round: number; text: string; tone: 'info' | 'alert' | 'private' }
@@ -67,11 +67,29 @@ export interface CopyEvent { round: number; by: number; target: number; look: nu
 export interface ChallengeEvent { round: number; by: number; target: number; slot: number; claim: number; match: boolean }
 export interface VoteEvent { round: number; votes: Record<number, number | null>; eliminated: number | null }
 
+/** what the onchain HUD shows */
+export interface ChainInfo {
+  status: string                // what is happening on Sepolia right now
+  working: boolean
+  error: string | null
+  acted: number                 // how many bundles / ballots are in (out of 4)
+  sealed: boolean               // your bundle for this round is sent (or on its way)
+  copy: number | null           // queued for this round: avatar to copy
+  challenge: { target: number; slot: number } | null
+  stations: (number | null)[]   // queued answers: archery / cauldron / bell
+  bluff: number[]               // the Copycat's answers if challenged
+  txs: { label: string; hash: string }[]
+  copyLog: { round: number; face: number }[]
+  voteLog: { round: number; counts: number[]; eliminated: number | null }[]
+  wallets: string[]             // by avatar, once the game is over
+  cancelled: boolean
+}
+
 /** online-only extras (null when playing with bots) */
 export interface NetInfo {
   room: string
   names: string[]               // by player id; only filled in once the game is over
-  wait: string | null           // e.g. "Waiting for players... 2/4 ready"
+  chain: ChainInfo
 }
 
 export interface MatchState {
