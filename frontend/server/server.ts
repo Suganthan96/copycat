@@ -1,6 +1,9 @@
-// Copycat game server: rooms with a 4-letter code, then one Game per room.
+// Copycat movement relay. The game is onchain (contracts/CopycatGame.sol); this only passes footsteps
+// between the four seated players of a room, so walking around doesn't cost a transaction per step.
 //   npm run server            (port 8787; the Vite dev server forwards /ws to it)
-//   PORT=8787 ROUND_SECONDS=10 npm run server     (short rounds for testing)
+//   GAME_ADDRESS=0x... RPC_URL=https://... npm run server      (another deployment)
+// A socket gets in by signing with a wallet that holds a seat in that onchain room. It then says which
+// avatar it moves. The relay knows which socket moves which avatar, and nothing about roles, faces or traits.
 // In production it also serves the built site from dist/, so one process hosts everything.
 
 import { createServer } from 'node:http'
@@ -8,115 +11,115 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, WebSocket } from 'ws'
-import { Game } from './game'
-import { MAX_PLAYERS, type ClientMsg, type ServerMsg, type RoomInfo } from '../src/net/protocol'
+import { createPublicClient, http as httpTransport, verifyMessage, type Address, type Hex } from 'viem'
+import { sepolia } from 'viem/chains'
+import { gameAbi } from '../src/chain/abi'
+import { GAME_ADDRESS, RPC_URL } from '../src/chain/config'
+import { generateVillage, MAP_H, MAP_W } from '../src/game/mapData'
+import { MAX_PLAYERS, relayMessage, type ClientMsg, type ServerMsg } from '../src/net/protocol'
 
 const PORT = Number(process.env.PORT ?? 8787)
-const ROUND_SECONDS = process.env.ROUND_SECONDS ? Number(process.env.ROUND_SECONDS) : undefined
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
+const MOVE_GAP_MS = 80            // fastest accepted step rate
+const client = createPublicClient({ chain: sepolia, transport: httpTransport(process.env.RPC_URL ?? RPC_URL, { retryCount: 4 }) })
+const contract = { address: (process.env.GAME_ADDRESS ?? GAME_ADDRESS) as Address, abi: gameAbi } as const
+const map = generateVillage()     // same seed as the browser, so walls match exactly
 
-interface Member { ws: WebSocket; name: string }
-interface Room { code: string; members: Member[]; game: Game | null }
-
+interface Spot { owner: Member; x: number; y: number }
+interface Member { ws: WebSocket; room: Room; address: string; name: string; lastMove: number }
+interface Room {
+  id: string
+  members: Map<string, Member>              // by address
+  names: Map<string, string>
+  epochs: Map<number, Map<number, Spot>>    // epoch -> avatar -> where it stands
+}
 const rooms = new Map<string, Room>()
-const roomOf = new Map<WebSocket, Room>()
+const memberOf = new Map<WebSocket, Member>()
 
 const send = (ws: WebSocket, msg: ServerMsg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)) }
-
-function newCode() {
-  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'   // no I / O, they look like 1 / 0
-  let code = ''
-  do { code = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join('') } while (rooms.has(code))
-  return code
+const sendNames = (room: Room) => {
+  const names = Object.fromEntries(room.names)
+  room.members.forEach(m => send(m.ws, { t: 'names', names }))
 }
+const cleanName = (name: unknown) => String(name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14) || 'Villager'
+const walkable = (x: number, y: number) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && !map.solid[y][x]
 
-function sendRoom(room: Room) {
-  room.members.forEach((m, i) => {
-    const info: RoomInfo = { code: room.code, names: room.members.map(x => x.name), you: i, host: 0, inGame: !!room.game }
-    send(m.ws, { t: 'room', room: info })
-  })
-}
-
-function cleanName(name: unknown) {
-  const s = String(name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14)
-  return s || 'Villager'
-}
-
-function leave(ws: WebSocket) {
-  const room = roomOf.get(ws)
-  if (!room) return
-  roomOf.delete(ws)
-  const who = room.members.find(m => m.ws === ws)
-  room.members = room.members.filter(m => m.ws !== ws)
-  if (room.game) {
-    // a player leaving mid-game ends it for everyone (the design's "forfeit"); back to the room
-    const live = room.game.phase !== 'over'
-    room.game.stop()
-    room.game = null
-    if (live) room.members.forEach(m => send(m.ws, { t: 'aborted', text: `${who?.name ?? 'A player'} left, so the game was stopped.` }))
+async function seated(id: string, address: string) {
+  // a join may be a block old: look a few times before saying no
+  for (let i = 0; i < 4; i++) {
+    const room = await client.readContract({ ...contract, functionName: 'getRoom', args: [BigInt(id)] })
+    if (room.players.some(p => p.toLowerCase() === address)) return true
+    await new Promise(r => setTimeout(r, 3000))
   }
-  if (room.members.length === 0) rooms.delete(room.code)
-  else sendRoom(room)
-  send(ws, { t: 'room', room: null })
+  return false
 }
 
-function startGame(room: Room) {
-  room.game?.stop()
-  const members = [...room.members]
-  room.game = new Game(
-    (seat, msg) => { const m = members[seat]; if (m) send(m.ws, msg) },
-    room.code,
-    members.map(m => m.name),
-    ROUND_SECONDS,
-  )
-  sendRoom(room)
+async function hello(ws: WebSocket, msg: Extract<ClientMsg, { t: 'hello' }>) {
+  const address = String(msg.address).toLowerCase()
+  if (!/^\d{1,20}$/.test(msg.room) || !/^0x[0-9a-f]{40}$/.test(address) || Math.abs(Date.now() - msg.at) > 5 * 60_000) return send(ws, { t: 'error', text: 'Bad hello.' })
+  const ok = await verifyMessage({ address: address as Address, message: relayMessage(msg.room, msg.at), signature: msg.sig as Hex })
+  if (!ok || !(await seated(msg.room, address))) return send(ws, { t: 'error', text: 'That wallet has no seat in this room.' })
+  if (ws.readyState !== WebSocket.OPEN) return
+  const room: Room = rooms.get(msg.room) ?? { id: msg.room, members: new Map(), names: new Map(), epochs: new Map() }
+  rooms.set(msg.room, room)
+  const old = room.members.get(address)              // a reload: the new tab takes over, and keeps its avatars
+  const me: Member = { ws, room, address, name: cleanName(msg.name), lastMove: 0 }
+  if (old) {
+    memberOf.delete(old.ws)
+    room.epochs.forEach(e => e.forEach((s: Spot) => { if (s.owner.address === address) s.owner = me }))
+    old.ws.close()
+  }
+  room.members.set(address, me)
+  room.names.set(address, me.name)
+  memberOf.set(ws, me)
+  sendNames(room)
+}
+
+function claim(me: Member, msg: Extract<ClientMsg, { t: 'claim' }>) {
+  const { epoch, avatar, x, y } = msg
+  if (!Number.isInteger(epoch) || epoch < 0 || epoch > 20 || !(avatar >= 0 && avatar < MAX_PLAYERS) || !walkable(x, y)) return
+  const spots = me.room.epochs.get(epoch) ?? new Map<number, Spot>()
+  me.room.epochs.set(epoch, spots)
+  const there = spots.get(avatar)
+  const other = [...spots].some(([a, s]) => a !== avatar && s.owner.address === me.address)
+  if ((there && there.owner.address !== me.address) || other) return send(me.ws, { t: 'refused', epoch })
+  if (there) { there.owner = me } else spots.set(avatar, { owner: me, x, y })
+  for (const [id, s] of spots) send(me.ws, { t: 'pos', epoch, id, x: s.x, y: s.y })
+  if (!there) me.room.members.forEach(m => { if (m !== me) send(m.ws, { t: 'pos', epoch, id: avatar, x, y }) })
+}
+
+function move(me: Member, msg: Extract<ClientMsg, { t: 'move' }>) {
+  const spots = me.room.epochs.get(msg.epoch)
+  const mine = spots && [...spots].find(([, s]) => s.owner === me)
+  if (!spots || !mine) return
+  const [id, s] = mine, now = Date.now()
+  const ok = walkable(msg.x, msg.y) && Math.abs(msg.x - s.x) <= 1 && Math.abs(msg.y - s.y) <= 1 && now - me.lastMove >= MOVE_GAP_MS
+  if (!ok) return send(me.ws, { t: 'pos', epoch: msg.epoch, id, x: s.x, y: s.y })       // put them back
+  s.x = msg.x; s.y = msg.y; me.lastMove = now
+  me.room.members.forEach(m => { if (m !== me) send(m.ws, { t: 'pos', epoch: msg.epoch, id, x: s.x, y: s.y }) })
+}
+
+function gone(ws: WebSocket) {
+  const me = memberOf.get(ws)
+  if (!me) return
+  memberOf.delete(ws)
+  if (me.room.members.get(me.address) === me) me.room.members.delete(me.address)
+  // keep an empty room a while: everyone may just be reloading
+  if (me.room.members.size === 0) setTimeout(() => { if (me.room.members.size === 0 && rooms.get(me.room.id) === me.room) rooms.delete(me.room.id) }, 30 * 60_000)
 }
 
 function handle(ws: WebSocket, msg: ClientMsg) {
-  const room = roomOf.get(ws)
-  const seat = room ? room.members.findIndex(m => m.ws === ws) : -1
-  switch (msg.t) {
-    case 'create': {
-      if (room) leave(ws)
-      const r: Room = { code: newCode(), members: [{ ws, name: cleanName(msg.name) }], game: null }
-      rooms.set(r.code, r); roomOf.set(ws, r)
-      return sendRoom(r)
-    }
-    case 'join': {
-      const r = rooms.get(String(msg.code ?? '').toUpperCase().trim())
-      if (!r) return send(ws, { t: 'error', text: 'No room with that code.' })
-      if (r === room) return sendRoom(r)
-      if (r.game) return send(ws, { t: 'error', text: 'That game has already started.' })
-      if (r.members.length >= MAX_PLAYERS) return send(ws, { t: 'error', text: 'That room is full.' })
-      if (room) leave(ws)
-      r.members.push({ ws, name: cleanName(msg.name) }); roomOf.set(ws, r)
-      return sendRoom(r)
-    }
-    case 'leave': return leave(ws)
-    case 'start': {
-      if (!room || seat !== 0) return
-      if (room.members.length !== MAX_PLAYERS) return send(ws, { t: 'error', text: `Copycat needs exactly ${MAX_PLAYERS} players.` })
-      if (room.game && room.game.phase !== 'over') return
-      return startGame(room)
-    }
-  }
-  const g = room?.game
-  if (!g || seat < 0) return
-  switch (msg.t) {
-    case 'ready': return g.ready(seat)
-    case 'move': return g.move(seat, Number(msg.x), Number(msg.y))
-    case 'copy': return g.copy(seat, Number(msg.target))
-    case 'challenge': return g.challenge(seat, Number(msg.target), Number(msg.slot))
-    case 'answer': return g.answer(seat, Number(msg.claim))
-    case 'close': return g.close(seat)
-    case 'vote': return g.vote(seat, msg.choice === null ? null : Number(msg.choice))
-  }
+  if (msg.t === 'hello') return hello(ws, msg)
+  const me = memberOf.get(ws)
+  if (!me) return
+  if (msg.t === 'claim') claim(me, msg)
+  else if (msg.t === 'move') move(me, msg)
 }
 
 // ---------------------------------------------------------------- http (built site) + websocket
 const TYPES: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml',
-  '.ogg': 'audio/ogg', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
+  '.ogg': 'audio/ogg', '.json': 'application/json', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.ico': 'image/x-icon',
 }
 const http = createServer(async (req, res) => {
   const path = normalize(decodeURIComponent((req.url ?? '/').split('?')[0])).replace(/^(\.\.[/\\])+/, '')
@@ -124,7 +127,11 @@ const http = createServer(async (req, res) => {
     if (!file.startsWith(DIST)) break
     try {
       const body = await readFile(file)
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+      res.writeHead(200, {
+        'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+        // lets Zama's encryption use several threads
+        'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'credentialless',
+      })
       return res.end(body)
     } catch { /* try the next one */ }
   }
@@ -133,12 +140,14 @@ const http = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server: http, path: '/ws' })
 wss.on('connection', ws => {
+  let chain: Promise<unknown> = Promise.resolve()
   ws.on('message', data => {
     let msg: ClientMsg
     try { msg = JSON.parse(String(data)) } catch { return }
-    try { handle(ws, msg) } catch (err) { console.error('[copycat] bad message', msg, err) }
+    // messages that arrive while a hello is still being checked wait for it
+    chain = chain.then(() => handle(ws, msg)).catch(err => console.error('[copycat] bad message', msg?.t, err?.shortMessage ?? err))
   })
-  ws.on('close', () => leave(ws))
+  ws.on('close', () => gone(ws))
 })
 
-http.listen(PORT, () => console.log(`[copycat] game server on http://localhost:${PORT} (ws: /ws)`))
+http.listen(PORT, () => console.log(`[copycat] movement relay on http://localhost:${PORT} (ws: /ws)`))
