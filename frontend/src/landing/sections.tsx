@@ -4,6 +4,7 @@ import {
   GITHUB, HERO_NAMES, heroSrc, PlayButtons, PrimaryButton, SectionTitle, Reveal, card, quietBorder,
   LockIcon, Keycap, MouseIcon, EyeIcon,
 } from './ui'
+import WalletButton from './WalletButton'
 
 interface PlayProps { onPlayers: () => void; onBots: () => void }
 
@@ -21,11 +22,12 @@ export function Header({ onPlayers }: { onPlayers: () => void }) {
       <div className="mx-auto flex h-16 max-w-[1040px] items-center justify-between px-4">
         <a href="#top" className="flex items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern">
           <img src="/brand/logo-mark.svg" alt="" className="h-10 w-auto sm:h-12" draggable={false} />
-          <img src="/brand/logo-word.svg?v=3" alt="Copycat" className="h-4 w-auto sm:h-5" draggable={false} />
+          <img src="/brand/logo-word.svg?v=3" alt="Copycat" className="hidden h-4 w-auto sm:block sm:h-5" draggable={false} />
         </a>
-        <nav className="flex items-center gap-6 text-xl">
-          <a href="#how" className="hidden text-cream/80 hover:text-lantern sm:inline">How to play</a>
-          <a href={GITHUB} target="_blank" rel="noreferrer" className="hidden text-cream/80 hover:text-lantern sm:inline">GitHub</a>
+        <nav className="flex items-center gap-3 text-xl sm:gap-6">
+          <a href="#how" className="hidden text-cream/80 hover:text-lantern md:inline">How to play</a>
+          <a href={GITHUB} target="_blank" rel="noreferrer" className="hidden text-cream/80 hover:text-lantern md:inline">GitHub</a>
+          <WalletButton />
           <PrimaryButton onClick={onPlayers} small>PLAY</PrimaryButton>
         </nav>
       </div>

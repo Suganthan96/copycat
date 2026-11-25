@@ -11,6 +11,16 @@ html, body, #root {
   font-size: 20px;
 }
 
+/* dark form controls everywhere; browser autofill would otherwise paint fields white under cream text */
+:root { color-scheme: dark; }
+input, select { background-color: #1d1838; color: #f3e9d2; caret-color: #f59e0b; }
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f3e9d2;
+  caret-color: #f59e0b;
+  -webkit-box-shadow: 0 0 0 1000px #1d1838 inset;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 canvas {
   image-rendering: pixelated;
   display: block;
