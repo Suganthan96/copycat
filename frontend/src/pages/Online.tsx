@@ -170,9 +170,15 @@ function Enter({ store, snap }: { store: LobbyStore; snap: LobbySnap }) {
 }
 
 // ---------------------------------------------------------------- name + create / join
+/** the most a host can ask each player to stake (test chips, so this only keeps numbers sane) */
+const MAX_STAKE = 1000
+
 function Home({ store, snap }: { store: LobbyStore; snap: LobbySnap }) {
   const notice = snap.notice
-  const [stake, setStake] = useState(0)
+  const [custom, setCustom] = useState(false)
+  const [amount, setAmount] = useState('')
+  const stake = custom ? Number(amount) || 0 : 0
+  const badAmount = custom && (stake < 1 || stake > MAX_STAKE)
   const [name, setName] = useState(readName)
   const [code, setCode] = useState(() => (new URLSearchParams(window.location.search).get('room') ?? '').toUpperCase().replace(ID_LETTERS, '').slice(0, 4))
   const [nameMissing, setNameMissing] = useState(false)
@@ -184,7 +190,7 @@ function Home({ store, snap }: { store: LobbyStore; snap: LobbySnap }) {
     store.setName(n)
     fn()
   }
-  const create = () => withName(() => void store.create(stake))
+  const create = () => { if (badAmount) { document.getElementById('cc-stake')?.focus(); return } withName(() => void store.create(stake)) }
   const join = (e: FormEvent) => { e.preventDefault(); if (code.length === 4) withName(() => void store.join(code)) }
 
   return (
@@ -215,15 +221,31 @@ function Home({ store, snap }: { store: LobbyStore; snap: LobbySnap }) {
           <fieldset className="mt-4">
             <legend className="font-pixel text-[10px] text-cream/70">STAKE PER PLAYER</legend>
             <div className="mt-2 flex gap-2">
-              {[0, 10, 50].map(n => (
-                <button key={n} type="button" aria-pressed={stake === n} onClick={() => setStake(n)} className={`flex-1 rounded-lg border-2 px-2 py-2 text-lg ${stake === n ? 'border-lantern text-lantern' : 'border-cream/30 text-cream/70 hover:border-cream/60'}`}>
-                  {n === 0 ? 'Free' : `${n} chips`}
+              {[false, true].map(c => (
+                <button key={String(c)} type="button" aria-pressed={custom === c} onClick={() => { setCustom(c); if (c) setTimeout(() => document.getElementById('cc-stake')?.focus()) }} className={`flex-1 rounded-lg border-2 px-2 py-2 text-lg ${custom === c ? 'border-lantern text-lantern' : 'border-cream/30 text-cream/70 hover:border-cream/60'}`}>
+                  {c ? 'Custom' : 'Free'}
                 </button>
               ))}
             </div>
-            {stake > 0 && <p className="mt-2 text-lg leading-6 text-cream/60">Free test chips with encrypted balances. Crew split the pot; the Copycat takes it all.</p>}
+            {custom && (
+              <>
+                <label className="mt-3 flex items-center gap-3">
+                  <input
+                    id="cc-stake"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="e.g. 25"
+                    value={amount}
+                    onChange={e => setAmount(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className={`h-11 w-28 rounded-lg border-2 bg-night2 px-3 text-xl text-cream placeholder:text-cream/30 focus:outline-none ${badAmount && amount ? 'border-red-400' : 'border-cream/30 focus:border-lantern'}`}
+                  />
+                  <span className="text-lg text-cream/70">chips each (1 to {MAX_STAKE})</span>
+                </label>
+                <p className="mt-2 text-lg leading-6 text-cream/60">Free test chips with encrypted balances. Crew split the pot; the Copycat takes it all.</p>
+              </>
+            )}
           </fieldset>
-          <PrimaryButton onClick={create} disabled={!!snap.busy} className="mt-5 w-full">CREATE ROOM</PrimaryButton>
+          <PrimaryButton onClick={create} disabled={!!snap.busy || badAmount} className="mt-5 w-full">CREATE ROOM</PrimaryButton>
         </section>
 
         <form onSubmit={join} className={`${card} ${quietBorder} flex flex-col p-6`}>
