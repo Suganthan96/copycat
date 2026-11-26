@@ -96,40 +96,36 @@ function MuteButton() {
 
 function RoleCard({ st }: { st: MatchState }) {
   const me = st.players[st.me]
+  const key = 'inline-flex h-6 min-w-6 items-center justify-center rounded border border-cream/40 px-1 font-pixel text-[9px]'
   return (
-    <div className={`pointer-events-none absolute left-3 top-16 w-60 ${panel} p-3 text-lg leading-6`}>
-      <div className={`font-pixel text-[11px] ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>
-        {me.isCopycat ? '🐱 YOU ARE THE COPYCAT' : '🛡 YOU ARE CREW'}
+    <div className={`pointer-events-none absolute left-3 top-16 w-52 ${panel} px-3 py-2.5 text-xl leading-7`}>
+      <div className={`font-pixel text-[11px] leading-5 ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>
+        {me.isCopycat ? '🐱 COPYCAT' : '🛡 CREW'}
       </div>
-      <div className="mt-2">Your face: <Face id={me.look} /></div>
-      <div className="mt-1 text-cream/70">{!me.isCopycat ? 'Your secret traits:' : st.net ? 'What you know of it:' : 'What you know about this face:'}</div>
-      {SLOTS.map((s, i) => (
-        <div key={s} className="flex justify-between">
-          <span className="text-cream/70">{s}</span>
-          <span className={me.known[i] === null ? 'text-cream/40' : 'text-lantern'}>{me.known[i] === null ? '🔒 ???' : VALUES[i][me.known[i]!]}</span>
-        </div>
-      ))}
-      <div className="mt-2 border-t border-cream/20 pt-2 text-base">
-        {me.isCopycat && <div>Copy: <span className="text-purple-300">{st.net ? 'once a round (E)' : 'unlimited (E)'}</span></div>}
-        <div>Challenge: {me.challengeUsed ? <span className="text-cream/40">used</span> : <span className="text-cipher">ready (C)</span>}</div>
-        {!st.net && <div className="text-cream/70">Stations (F): <span className="text-lantern">a HIT gives your challenge back</span></div>}
+      <div className="mt-1"><Face id={me.look} /></div>
+      <div className="mt-1 border-t border-cream/15 pt-1">
+        {SLOTS.map((s, i) => (
+          <div key={s} className="flex justify-between gap-2">
+            <span className="text-cream/60">{s}</span>
+            <span className={me.known[i] === null ? 'text-cream/40' : 'text-lantern'}>{me.known[i] === null ? '🔒 ?' : VALUES[i][me.known[i]!]}</span>
+          </div>
+        ))}
       </div>
-      <div className={`mt-2 ${st.net ? 'hidden' : ''} text-sm leading-5 text-cream/60`}>
-        {me.isCopycat
-          ? 'Copy someone, blend in, and get an innocent voted out — or survive all 6 rounds.'
-          : 'Find the fake. Look-alikes, someone flickering (a glitch) and failed challenges (✗) are your clues.'}
+      <div className="mt-1 space-y-1 border-t border-cream/15 pt-2">
+        {me.isCopycat && <div className="flex items-center gap-2"><span className={key}>E</span><span className="text-purple-300">{st.net ? 'Copy: once a round' : 'Copy'}</span></div>}
+        <div className="flex items-center gap-2"><span className={key}>C</span>{me.challengeUsed ? <span className="text-cream/40">Challenge used</span> : <span className="text-cipher">Challenge ready</span>}</div>
       </div>
     </div>
   )
 }
 
 function EventLog({ st }: { st: MatchState }) {
-  const lines = st.log.slice(-7)
+  const lines = st.log.slice(-4)
   return (
-    <div className={`pointer-events-none absolute right-3 top-16 hidden w-80 ${panel} p-3 text-base leading-5 md:block`}>
+    <div className={`pointer-events-none absolute right-3 top-16 hidden w-72 ${panel} px-3 py-2.5 text-lg leading-6 md:block`}>
       <div className="mb-1 font-pixel text-[10px] text-cream/60">VILLAGE LOG</div>
       {lines.map(l => (
-        <div key={l.id} className={l.tone === 'private' ? 'text-cipher' : l.tone === 'alert' ? 'text-lantern' : 'text-cream/85'}>
+        <div key={l.id} className={`mt-1 ${l.tone === 'private' ? 'text-cipher' : l.tone === 'alert' ? 'text-lantern' : 'text-cream/85'}`}>
           {l.tone === 'private' && '🔒 '}{l.text}
         </div>
       ))}
@@ -142,11 +138,11 @@ function ActionBar({ st, match }: { st: MatchState; match: MatchLike }) {
   const t = st.reach
   return (
     <div className={`pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3 ${st.net ? 'sm:pl-[17.5rem] md:pr-44' : ''}`}>
-      <div className={`pointer-events-auto flex flex-wrap items-center justify-center gap-3 ${panel} px-4 py-2 text-lg`}>
+      <div className={`pointer-events-auto flex flex-wrap items-center justify-center gap-3 ${panel} px-3 py-1.5 text-xl`}>
         {t === null
           ? st.station
             ? <span>At the <b className="text-lantern">{ACTIVITIES[st.station].name.toLowerCase()}</b></span>
-            : <span className="text-cream/70">Walk next to someone to {me.isCopycat ? 'Copy or ' : ''}Challenge them, or to a station</span>
+            : <span className="text-cream/70">Walk up to someone or a station</span>
           : <span>Next to: <Face id={st.players[t].look} /></span>}
         {st.station && (
           <button className={btnMain} disabled={!match.canActivity(st.me, st.station)} onClick={() => match.startActivity()}>
@@ -161,7 +157,7 @@ function ActionBar({ st, match }: { st: MatchState; match: MatchLike }) {
         <button className={btnMain} disabled={!match.canChallenge(st.me, t)} onClick={() => match.askChallenge()}>
           CHALLENGE (C)
         </button>
-        <span className="text-cream/50">WASD / arrows to move</span>
+        <span className="text-cream/45">WASD to move</span>
       </div>
     </div>
   )
@@ -190,24 +186,38 @@ function Screens({ st, match }: { st: MatchState; match: MatchLike }) {
       return (
         <Modal>
           <Title>THE DEAL</Title>
-          <p>Four villagers. One of them is the <b className="text-purple-300">Copycat</b> — wearing a stolen face.</p>
-          <p className="mt-2 text-cream/70">Your role was sealed when the cards were dealt. Only you can open it.</p>
+          <p>Four villagers. One is the <b className="text-purple-300">Copycat</b>, wearing a stolen face.</p>
+          {!m.revealed && <p className="mt-2 text-cream/70">Your role is sealed. Only you can open it.</p>}
           {!m.revealed ? (
             <button className={`${btnBig} mt-4`} onClick={() => match.revealRole()}>🔒 DECRYPT MY ROLE<ArrowIcon /></button>
           ) : (
             <>
-              <div className={`mt-4 rounded border-2 p-4 text-center ${me.isCopycat ? 'border-purple-300' : 'border-cipher'}`}>
-                <div className={`font-pixel text-base ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>{me.isCopycat ? 'COPYCAT' : 'CREW'}</div>
-                <div className="mt-2">You look like the <Face id={me.look} />.</div>
-                {me.isCopycat ? (
-                  <p className="mt-2 text-cream/80">This face is stolen: you don't know its traits. Stand next to someone and press <b>E</b> to copy their face and learn one of its secrets — as many times as you like. Careful: your stolen face may flicker at the end of a round. Get an innocent voted out, or survive all {ROUNDS} rounds. At the archery range, cauldron and bell (F) you have to prove a trait in public: you only know one, so choose carefully. One station per round, and not the same one twice in a row.</p>
-                ) : (
-                  <>
-                    <p className="mt-2 text-cream/80">Your secret traits (only you know them):</p>
-                    <div className="mt-1 text-lantern">{SLOTS.map((s, i) => `${s}: ${VALUES[i][me.known[i]!]}`).join(' · ')}</div>
-                    <p className="mt-2 text-cream/80">Stand next to someone and press <b>C</b> to challenge them on a trait. Vote the Copycat out at a town meeting (after rounds 3 and 6). Visit the archery range, cauldron and bell (F) to prove your traits in public; a HIT gives your challenge back. One station per round, and not the same one twice in a row.</p>
-                  </>
+              <div className={`mt-4 rounded border-2 p-4 ${me.isCopycat ? 'border-purple-300' : 'border-cipher'}`}>
+                <div className="text-center">
+                  <div className={`font-pixel text-base ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>{me.isCopycat ? 'COPYCAT' : 'CREW'}</div>
+                  <div className="mt-1">You look like the <Face id={me.look} />.</div>
+                </div>
+                {!me.isCopycat && (
+                  <div className="mt-3 flex flex-wrap justify-center gap-2">
+                    {SLOTS.map((s, i) => <span key={s} className="rounded border border-lantern/50 px-2 text-lantern">{s}: {VALUES[i][me.known[i]!]}</span>)}
+                  </div>
                 )}
+                <p className="mt-3 text-center text-cream/60">{me.isCopycat ? "This face is stolen: you don't know its traits." : 'Your secret traits. Only you know them.'}</p>
+                <ul className="mt-3 space-y-1.5 text-cream/85">
+                  {(me.isCopycat ? [
+                    ['E', 'Copy a face and learn one of its traits'],
+                    ['F', 'Stations: prove a trait in public. You only know what you copied'],
+                    ['!', 'Your face may flicker at the end of a round'],
+                  ] : [
+                    ['C', 'Challenge someone on a trait'],
+                    ['F', 'Prove a trait at a station. A HIT wins your challenge back'],
+                    ['🗳', 'Vote the fake out after rounds 3 and 6'],
+                  ]).map(([k, t]) => (
+                    <li key={k} className="flex items-start gap-2"><span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded border border-cream/40 px-1 text-sm">{k}</span><span>{t}</span></li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-sm text-cream/50">One station per round, never the same one twice in a row.</p>
+                <p className={`mt-3 text-center ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>Goal: {me.isCopycat ? `get an innocent voted out, or survive ${ROUNDS} rounds` : 'find the Copycat and vote it out'}</p>
               </div>
               <button className={`${btnBig} mt-4`} onClick={() => match.begin()}>START ROUND 1<ArrowIcon /></button>
             </>

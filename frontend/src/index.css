@@ -10,6 +10,8 @@ html, body, #root {
   font-family: 'VT323', monospace;
   font-size: 20px;
 }
+/* RainbowKit wraps the whole app in <div data-rk>: pass the full height through, or the game canvas is 0 px tall */
+#root > [data-rk] { height: 100%; }
 
 /* dark form controls everywhere; browser autofill would otherwise paint fields white under cream text */
 :root { color-scheme: dark; }
