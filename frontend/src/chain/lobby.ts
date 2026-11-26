@@ -4,7 +4,7 @@ import { Relay } from '../net/relay'
 import { ChainMatch } from './ChainMatch'
 import { CHIP, ROUND_SECONDS, roomCode, roomIdOf } from './config'
 import { Phase, Player, errText, getRoom, sleep, type RoomView } from './player'
-import { connectWallet, getWallet, subscribeWallet, toSepolia } from './metamask'
+import { connectWallet, getWallet, subscribeWallet, toSepolia } from './mainWallet'
 import { LOW_BALANCE, fundGameWallet, makeGameKey, nameKey, savedGameKey, slotParam } from './wallet'
 
 export interface LobbySnap {

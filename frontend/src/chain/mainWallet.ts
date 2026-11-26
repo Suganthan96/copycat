@@ -1,114 +1,67 @@
-// The player's own wallet (MetaMask first, any injected wallet otherwise). One shared connection for the
-// whole site, with no dependencies, so the landing page can use it without loading any game code.
+// The player's own wallet, connected through RainbowKit + wagmi (see wagmi.ts and WalletProviders.tsx).
+// Code outside React (the lobby, the game wallet) reads it through this small store.
+import { disconnect, getAccount, getWalletClient, switchChain, watchAccount } from 'wagmi/actions'
+import { sepolia } from 'wagmi/chains'
+import { wagmiConfig } from './wagmi'
 
 export type Hex = `0x${string}`
-export interface Eip1193 {
-  isMetaMask?: boolean
-  request(args: { method: string; params?: unknown }): Promise<unknown>
-  on?(ev: string, fn: (arg: never) => void): void
-}
 export interface WalletSnap {
-  installed: boolean
   account: Hex | null
   sepolia: boolean            // the wallet is on the Sepolia network
-  busy: boolean
-  error: string | null
 }
 
-const SEPOLIA = '0xaa36a7'
-const OFF_KEY = 'copycat.wallet.off'          // "disconnected here": don't reconnect by itself
-export const INSTALL_URL = 'https://metamask.io/download/'
-
-let provider: Eip1193 | null = null
-let hooked: Eip1193 | null = null
-let snap: WalletSnap = { installed: false, account: null, sepolia: false, busy: false, error: null }
+const read = (): WalletSnap => {
+  const a = getAccount(wagmiConfig)
+  return { account: a.address ? (a.address.toLowerCase() as Hex) : null, sepolia: a.chainId === sepolia.id }
+}
+let snap = read()
 const subs = new Set<() => void>()
-const set = (p: Partial<WalletSnap>) => { snap = { ...snap, ...p }; subs.forEach(fn => fn()) }
 export const subscribeWallet = (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn) } }
 export const getWallet = () => snap
-export const walletProvider = () => provider
 
-const off = () => { try { return localStorage.getItem(OFF_KEY) === '1' } catch { return false } }
-const setOff = (v: boolean) => { try { if (v) localStorage.setItem(OFF_KEY, '1'); else localStorage.removeItem(OFF_KEY) } catch { /* private mode */ } }
-const accountsOf = (a: unknown) => ((a as Hex[] | undefined)?.[0]?.toLowerCase() ?? null) as Hex | null
-
-function use(p: Eip1193) {
-  provider = p
-  set({ installed: true })
-  if (hooked !== p) {
-    hooked = p
-    p.on?.('accountsChanged', (a: never) => { if (provider === p) set({ account: off() ? null : accountsOf(a) }) })
-    p.on?.('chainChanged', (c: never) => { if (provider === p) set({ sepolia: c === SEPOLIA }) })
-  }
-  void p.request({ method: 'eth_chainId' }).then(c => { if (provider === p) set({ sepolia: c === SEPOLIA }) }).catch(() => {})
-  // already allowed on an earlier visit: no pop-up needed
-  if (!off()) void p.request({ method: 'eth_accounts' }).then(a => { if (provider === p) set({ account: accountsOf(a) }) }).catch(() => {})
+// RainbowKit's window can only be opened from React: WalletProviders registers the opener here
+let opener: (() => void) | null = null
+let waiting: { resolve: (a: Hex) => void; reject: (e: Error) => void } | null = null
+export const setConnectOpener = (fn: (() => void) | null) => { opener = fn }
+/** the connect window closed: if no wallet came out of it, the caller hears why */
+export function connectWindowClosed() {
+  if (waiting && !snap.account) { waiting.reject(new Error('No wallet was connected.')); waiting = null }
 }
 
-// With several wallet extensions installed they fight over window.ethereum; EIP-6963 lets us pick MetaMask.
-if (typeof window !== 'undefined') {
-  const injected = () => (window as unknown as { ethereum?: Eip1193 }).ethereum
-  window.addEventListener('eip6963:announceProvider', e => {
-    const { info, provider: p } = (e as CustomEvent<{ info: { rdns: string }; provider: Eip1193 }>).detail
-    if (info.rdns === 'io.metamask' && provider !== p) use(p)
-    else if (!provider && !injected()) use(p)
-  })
-  window.dispatchEvent(new Event('eip6963:requestProvider'))
-  const first = injected()
-  if (!provider && first) use(first)
-  // MetaMask can inject a little late
-  window.addEventListener('ethereum#initialized', () => { const p = injected(); if (!provider && p) use(p) }, { once: true })
+watchAccount(wagmiConfig, {
+  onChange() {
+    const next = read()
+    if (next.account === snap.account && next.sepolia === snap.sepolia) return
+    snap = next
+    if (snap.account && waiting) { waiting.resolve(snap.account); waiting = null }
+    subs.forEach(fn => fn())
+  },
+})
+
+export function explain(e: unknown) {
+  const x = e as { code?: number; name?: string; shortMessage?: string; message?: string; cause?: { code?: number } }
+  if (x.code === 4001 || x.cause?.code === 4001 || x.name === 'UserRejectedRequestError') return 'You declined that in your wallet.'
+  if (x.code === -32002 || x.cause?.code === -32002) return 'Your wallet is already asking you. Open it to answer.'
+  return (x.shortMessage ?? x.message ?? String(e)).slice(0, 160)
 }
 
-function explain(e: unknown) {
-  const x = e as { code?: number; message?: string }
-  if (x.code === 4001) return 'You declined that in your wallet.'
-  if (x.code === -32002) return 'MetaMask is already asking you. Open it to answer.'
-  return (x.message ?? String(e)).slice(0, 160)
-}
-let errTimer = 0
-export function showWalletError(e: unknown) {
-  set({ error: explain(e) })
-  clearTimeout(errTimer)
-  errTimer = window.setTimeout(() => set({ error: null }), 5000)
+/** opens the connect window; resolves with the account, throws what the player should read */
+export function connectWallet(): Promise<Hex> {
+  if (snap.account) return Promise.resolve(snap.account)
+  if (!opener) return Promise.reject(new Error('The wallet window is still loading. Try again in a moment.'))
+  waiting?.reject(new Error('No wallet was connected.'))
+  return new Promise((resolve, reject) => { waiting = { resolve, reject }; opener!() })
 }
 
 export async function toSepolia() {
-  if (!provider) throw new Error('No wallet found. Install MetaMask, then reload.')
-  if (await provider.request({ method: 'eth_chainId' }) !== SEPOLIA) {
-    try {
-      await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: SEPOLIA }] })
-    } catch (e) {
-      if ((e as { code?: number }).code !== 4902) throw e
-      await provider.request({
-        method: 'wallet_addEthereumChain',
-        params: [{ chainId: SEPOLIA, chainName: 'Sepolia', nativeCurrency: { name: 'Sepolia Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com'], blockExplorerUrls: ['https://sepolia.etherscan.io'] }],
-      })
-    }
-  }
-  set({ sepolia: true, error: null })
+  if (getAccount(wagmiConfig).chainId === sepolia.id) return
+  try { await switchChain(wagmiConfig, { chainId: sepolia.id }) } catch (e) { throw new Error(explain(e)) }
 }
 
-/** opens MetaMask; throws what the player should read */
-export async function connectWallet(): Promise<Hex> {
-  if (!provider) throw new Error('No wallet found. Install MetaMask, then reload.')
-  if (snap.busy) throw new Error('MetaMask is already asking you. Open it to answer.')
-  set({ busy: true, error: null })
-  try {
-    const account = accountsOf(await provider.request({ method: 'eth_requestAccounts' }))
-    if (!account) throw new Error('Your wallet shared no account.')
-    setOff(false)
-    set({ account })
-    await toSepolia().catch(showWalletError)       // connected anyway; the button offers the switch again
-    return account
-  } catch (e) {
-    throw new Error(explain(e))
-  } finally { set({ busy: false }) }
-}
+export async function disconnectWallet() { await disconnect(wagmiConfig) }
 
-export async function disconnectWallet() {
-  setOff(true)
-  set({ account: null, error: null })
-  // newer MetaMask versions also forget the site; others just ignore this
-  await provider?.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }).catch(() => {})
+/** a viem wallet client for your own wallet, on Sepolia */
+export async function mainClient(account: Hex) {
+  await toSepolia()
+  return getWalletClient(wagmiConfig, { account, chainId: sepolia.id })
 }

@@ -10,7 +10,7 @@ import { formatEther } from 'viem'
 import { CHIP, EXPLORER, GAME_ADDRESS } from '../chain/config'
 import { Lobby as LobbyStore, type LobbySnap } from '../chain/lobby'
 import { Phase } from '../chain/player'
-import { INSTALL_URL, getWallet, subscribeWallet } from '../chain/metamask'
+import { getWallet, subscribeWallet } from '../chain/mainWallet'
 import { LOW_BALANCE, nameKey, slotParam } from '../chain/wallet'
 import { copyText } from '../clipboard'
 import { MAX_PLAYERS } from '../net/protocol'
@@ -120,14 +120,10 @@ function Connect({ store, snap, onBots }: { store: LobbyStore; snap: LobbySnap; 
       title={w.account ? 'ONE SIGNATURE TO GO' : 'PLAY WITH PLAYERS'}
       text={w.account
         ? 'Your wallet is connected. Sign once (free): that makes a small game wallet in this browser, so you are not asked to confirm every move.'
-        : w.installed
-        ? 'The game runs on the Sepolia test network. Connect MetaMask and sign once (free): that makes a small game wallet in this browser, so you are not asked to confirm every move.'
-        : 'Online games run on the Sepolia test network, so you need an Ethereum wallet such as MetaMask. Install one and reload this page, or play with bots for now.'}
+        : 'The game runs on the Sepolia test network. Connect a wallet (MetaMask, Rabby, Coinbase...) and sign once (free): that makes a small game wallet in this browser, so you are not asked to confirm every move.'}
     >
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        {w.installed
-          ? <PrimaryButton onClick={() => void store.connect()} disabled={!!snap.busy || w.busy}>{w.account ? 'SIGN TO PLAY' : 'CONNECT METAMASK'}</PrimaryButton>
-          : <PrimaryButton onClick={() => window.open(INSTALL_URL, '_blank', 'noopener')}>INSTALL METAMASK</PrimaryButton>}
+        <PrimaryButton onClick={() => void store.connect()} disabled={!!snap.busy}>{w.account ? 'SIGN TO PLAY' : 'CONNECT WALLET'}</PrimaryButton>
         <SecondaryButton onClick={onBots}>PLAY WITH BOTS</SecondaryButton>
       </div>
     </Status>
