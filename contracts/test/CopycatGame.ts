@@ -473,23 +473,84 @@ describe("CopycatGame", function () {
   });
 
   // ---------------------------------------------------------------- stations
-  it("stations: HIT needs the right answer and good timing; shown publicly by avatar", async function () {
-    const id = await newRoom();
-    await start(id);
-    const all = await everyone(id);
-    const s = all.findIndex(m => !m.isCopycat);
-    const wrong = (all[s].known[1] + 1) % 8;
-    for (let i = 0; i < 4; i++) {
-      await submit(
-        id,
-        P[i],
-        i === s ? { station: [all[s].known[0], wrong, all[s].known[2]], timed: [true, true, false] } : {},
-      );
-    }
-    const out = await endRound(id);
-    // archery: right + timed = HIT; cauldron: wrong = MISS; bell: right but late = MISS
-    expect(out.stations[all[s].avatar]).to.deep.eq([2, 1, 1]);
-    for (let a = 0; a < 4; a++) if (a !== all[s].avatar) expect(out.stations[a]).to.deep.eq([0, 0, 0]);
+  describe("stations", function () {
+    const at = (k: number, v: number): [number, number, number] => [0, 1, 2].map(i => (i === k ? v : UNKNOWN)) as [number, number, number];
+    const ok: [boolean, boolean, boolean] = [true, true, true];
+
+    it("HIT needs the right answer and good timing; shown publicly by avatar", async function () {
+      const id = await newRoom();
+      await start(id);
+      const all = await everyone(id);
+      const cc = all.findIndex(m => m.isCopycat);
+      const [x, y, z] = [0, 1, 2, 3].filter(s => s !== cc);
+      for (let i = 0; i < 4; i++) {
+        const b: Bundle =
+          i === x ? { station: at(0, all[x].known[0]), timed: ok } // right + timed = HIT
+          : i === y ? { station: at(1, (all[y].known[1] + 1) % 8), timed: ok } // wrong = MISS
+          : i === z ? { station: at(2, all[z].known[2]), timed: [true, true, false] } // late = MISS
+          : {};
+        await submit(id, P[i], b);
+      }
+      const out = await endRound(id);
+      expect(out.stations[all[x].avatar]).to.deep.eq([2, 0, 0]);
+      expect(out.stations[all[y].avatar]).to.deep.eq([0, 1, 0]);
+      expect(out.stations[all[z].avatar]).to.deep.eq([0, 0, 1]);
+      expect(out.stations[all[cc].avatar]).to.deep.eq([0, 0, 0]);
+    });
+
+    it("one station per round, and not the same one twice in a row", async function () {
+      const id = await newRoom();
+      await start(id);
+      const all = await everyone(id);
+      const s = all.findIndex(m => !m.isCopycat);
+      const k = all[s].known;
+      const play = async (station: [number, number, number]) => {
+        for (let i = 0; i < 4; i++) await submit(id, P[i], i === s ? { station, timed: ok } : {});
+        return (await endRound(id)).stations[all[s].avatar];
+      };
+      // a bundle that tries all three: only the first one counts
+      expect(await play([k[0], k[1], k[2]])).to.deep.eq([2, 0, 0]);
+      // archery again: ignored, as if it never happened
+      expect(await play(at(0, k[0]))).to.deep.eq([0, 0, 0]);
+      // skipping a round doesn't reset it; a bundle naming archery and the bell gets the bell
+      expect(await play([k[0], UNKNOWN, k[2]])).to.deep.eq([0, 0, 2]);
+      await castVotes(id, [NONE, NONE, NONE, NONE]);
+      await resolveVote(id);
+      // now the bell is the last one, and archery is open again
+      expect(await play(at(2, k[2]))).to.deep.eq([0, 0, 0]);
+      expect(await play(at(0, k[0]))).to.deep.eq([2, 0, 0]);
+    });
+
+    it("an ignored repeat can't win a challenge back", async function () {
+      const id = await newRoom();
+      await start(id);
+      const all = await everyone(id);
+      const s = all.findIndex(m => !m.isCopycat);
+      const other = all.findIndex((m, i) => i !== s && !m.isCopycat);
+      const k = all[s].known;
+      for (let i = 0; i < 4; i++) await submit(id, P[i], i === s ? { station: at(0, k[0]), timed: ok } : {});
+      await endRound(id);
+      for (let i = 0; i < 4; i++) {
+        await submit(id, P[i], i === s ? { station: at(0, k[0]), timed: ok, challengeTarget: all[other].avatar, challengeSlot: 0 } : {});
+      }
+      await endRound(id);
+      expect((await mine(id, s)).canChallenge).to.eq(false);
+    });
+
+    it("a copy wipes which station everyone used last", async function () {
+      const id = await newRoom();
+      await start(id);
+      const all = await everyone(id);
+      const cc = all.findIndex(m => m.isCopycat);
+      const s = all.findIndex(m => !m.isCopycat);
+      const v = all.findIndex((m, i) => i !== s && !m.isCopycat);
+      const b: Bundle = { station: at(0, all[s].known[0]), timed: ok };
+      for (let i = 0; i < 4; i++) await submit(id, P[i], i === s ? b : i === cc ? { copyTarget: all[v].avatar } : {});
+      await endRound(id);
+      const now = (await mine(id, s)).avatar;
+      for (let i = 0; i < 4; i++) await submit(id, P[i], i === s ? b : {});
+      expect((await endRound(id)).stations[now]).to.deep.eq([2, 0, 0]);
+    });
   });
 
   // ---------------------------------------------------------------- full games

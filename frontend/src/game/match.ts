@@ -14,7 +14,7 @@
 //             challenger learns MATCH / MISMATCH.
 //  Glitch     end of each round: 50% chance the Copycat's stolen face flickers. No marker is left
 //             behind and the log doesn't say who - you have to see it happen.
-//  Activities archery / cauldron / bell near the plaza, each once per round. Each tests one trait of the
+//  Activities archery / cauldron / bell near the plaza, one per round, not the same one twice in a row. Each tests one trait of the
 //             face you wear in public (HIT / MISS floats over your head); a HIT gives your challenge back.
 //             See activities.ts.
 //  Meetings   after rounds 3 and 6: sealed vote. Copycat out = Crew win. Innocent out = Copycat wins.
@@ -44,7 +44,8 @@ export interface Player {
   challengeUsed: boolean
   known: (number | null)[]      // what this player knows about the traits of the face they wear
   marks: Record<number, Mark>   // private challenge results (only this player sees them)
-  done: StationKind[]           // activities used this round
+  done: StationKind[]           // activities used this round (one at most)
+  lastStation: StationKind | null   // the station used last: not allowed twice in a row (a copy wipes it)
 }
 
 export type Modal =
@@ -211,6 +212,7 @@ export class Match implements MatchLike {
       known: i === copycat ? [null, null, null] : [...faces[i]],
       marks: {},
       done: [],
+      lastStation: null,
     }))
     this.goals.clear()
     this.state = {
@@ -263,7 +265,8 @@ export class Match implements MatchLike {
 
   // ------------------------------------------------------------ activities (activities.ts)
   canActivity(by: number, kind: StationKind | null) {
-    return kind !== null && !this.state.players[by].done.includes(kind)
+    const p = this.state.players[by]
+    return kind !== null && p.done.length === 0 && p.lastStation !== kind
   }
 
   /** YOU press F next to a station: open its mini-game */
@@ -287,6 +290,7 @@ export class Match implements MatchLike {
     const hit = !wrong && timed
     const regained = hit && p.challengeUsed
     p.done = [...p.done, station]
+    p.lastStation = station
     if (regained) p.challengeUsed = false
     if (!hit) this.state.misses = this.state.misses.map((n, i) => (i === id ? n + 1 : n))
     this.state.players = [...this.state.players]
@@ -366,6 +370,7 @@ export class Match implements MatchLike {
     const blurred = new Set([by, target])
     this.state.players.forEach(pl => {
       pl.marks = Object.fromEntries(Object.entries(pl.marks).filter(([id]) => !blurred.has(Number(id))))
+      pl.lastStation = null       // or a look-alike's next station could give it away
     })
     this.state.glitches = this.state.glitches.map(() => 0)
     this.state.misses = this.state.misses.map(() => 0)
@@ -463,7 +468,7 @@ export class Match implements MatchLike {
       // otherwise maybe visit a station. A crew bot can try any; the Copycat bot prefers the one
       // trait it knows, and only sometimes risks a station it would have to guess (staying away
       // from every station would look odd too)
-      const open = STATIONS.filter(k => !p.done.includes(k))
+      const open = STATIONS.filter(k => this.canActivity(p.id, k))
       const safe = open.filter(k => !p.isCopycat || p.known[ACTIVITIES[k].slot] !== null)
       const pool = safe.length && (!p.isCopycat || Math.random() < 0.85) ? safe : open
       if (pool.length && Math.random() < 0.55) this.goals.set(p.id, { kind: 'activity', station: pickOne(pool) })

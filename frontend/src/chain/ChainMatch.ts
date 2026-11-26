@@ -13,6 +13,7 @@ import { MAP_H, MAP_W, generateVillage, type StationKind } from '../game/mapData
 import { SLOTS, STATIONS, VALUES, type ChainInfo, type Listener, type MatchEvent, type MatchLike, type MatchState, type Modal } from '../game/match'
 import type { Relay } from '../net/relay'
 import { SEAL_SECONDS, roomCode } from './config'
+import { GAME_ADDRESS } from './config'
 import { NONE, Phase, Player, UNKNOWN, Winner, chainNow, errText, getRoom, sleep, type RoomView, type Secrets } from './player'
 
 const PLAZA = { x: 36, y: 22 }
@@ -87,7 +88,7 @@ export class ChainMatch implements MatchLike {
         isCopycat: a === me.avatar && me.isCopycat,
         copyUsed: false, challengeUsed: a === me.avatar && !me.canChallenge,
         known: a === me.avatar ? me.known : [null, null, null],
-        marks: {}, done: [],
+        marks: {}, done: [], lastStation: a === me.avatar ? this.loadLast() : null,
       })),
       glitches: HEROES.map(() => 0), misses: HEROES.map(() => 0), reach: null, station: null,
       modal: room.phase === Phase.Playing && this.resolved === 0 ? { kind: 'intro', revealed: true } : null,
@@ -104,6 +105,15 @@ export class ChainMatch implements MatchLike {
     await m.syncClock()
     m.run()
     return m
+  }
+
+  // the last station survives a reload (only this seat knows it, so it's kept in this browser)
+  private get lastKey() { return `copycat-last-${GAME_ADDRESS}-${this.player.address}-${this.id}` }
+  private loadLast(): StationKind | null {
+    try { const v = localStorage.getItem(this.lastKey); return STATIONS.find(k => k === v) ?? null } catch { return null }
+  }
+  private saveLast(k: StationKind | null) {
+    try { if (k) localStorage.setItem(this.lastKey, k); else localStorage.removeItem(this.lastKey) } catch { /* private mode */ }
   }
 
   // ---------------------------------------------------------------- store
@@ -289,6 +299,11 @@ export class ChainMatch implements MatchLike {
       if (now.length) await sleep(1500)
     }
 
+    // the station you used last (the contract ignores the same one twice in a row); a copy wipes it
+    const usedNow = shown.find(s => s[0] === this.state.me)
+    const last = res.copiedFace < HEROES.length ? null : usedNow ? STATIONS[usedNow[1]] : this.state.players[this.state.me].lastStation
+    this.saveLast(last)
+
     // 2. the copy: faces, avatars and positions all change under cover of the blackout
     const copied = res.copiedFace < HEROES.length
     const oldMe = this.state.players[this.state.me]
@@ -308,7 +323,7 @@ export class ChainMatch implements MatchLike {
         isCopycat: a === me.avatar && me.isCopycat, copyUsed: false,
         challengeUsed: a === me.avatar && !me.canChallenge,
         known: a === me.avatar ? me.known : [null, null, null],
-        marks: a === me.avatar ? marks : {}, done: [],
+        marks: a === me.avatar ? marks : {}, done: [], lastStation: a === me.avatar ? last : null,
       })),
       challenges: target !== undefined && me.challenged
         ? [...this.state.challenges, { round: resolved, by: me.avatar, target, slot: queue.challenge!.slot, claim: -1, match: me.match }]
@@ -439,7 +454,7 @@ export class ChainMatch implements MatchLike {
 
   setReach(id: number | null) { if (this.state.reach !== id) this.commit({ reach: id }) }
   setStation(kind: StationKind | null) { if (this.state.station !== kind) this.commit({ station: kind }) }
-  canActivity(by: number, kind: StationKind | null) { return kind !== null && by === this.state.me && this.canAct && this.queue.stations[STATIONS.indexOf(kind)] === null }
+  canActivity(by: number, kind: StationKind | null) { return kind !== null && by === this.state.me && this.canAct && this.queue.stations.every(s => s === null) && this.state.players[by].lastStation !== kind }
   startActivity() {
     const k = this.state.station
     if (!this.paused && this.canActivity(this.state.me, k)) this.commit({ modal: { kind: 'activity', station: k!, result: null } })

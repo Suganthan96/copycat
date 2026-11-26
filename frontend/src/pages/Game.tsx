@@ -150,7 +150,7 @@ function ActionBar({ st, match }: { st: MatchState; match: MatchLike }) {
           : <span>Next to: <Face id={st.players[t].look} /></span>}
         {st.station && (
           <button className={btnMain} disabled={!match.canActivity(st.me, st.station)} onClick={() => match.startActivity()}>
-            {match.canActivity(st.me, st.station) ? `${ACTIVITIES[st.station].verb} (F)` : st.net?.chain.sealed ? 'ROUND SEALED' : 'DONE THIS ROUND'}
+            {match.canActivity(st.me, st.station) ? `${ACTIVITIES[st.station].verb} (F)` : st.net?.chain.sealed ? 'ROUND SEALED' : me.done.length ? 'ONE STATION PER ROUND' : me.lastStation === st.station ? 'NOT TWICE IN A ROW' : 'DONE THIS ROUND'}
           </button>
         )}
         {me.isCopycat && (
@@ -200,12 +200,12 @@ function Screens({ st, match }: { st: MatchState; match: MatchLike }) {
                 <div className={`font-pixel text-base ${me.isCopycat ? 'text-purple-300' : 'text-cipher'}`}>{me.isCopycat ? 'COPYCAT' : 'CREW'}</div>
                 <div className="mt-2">You look like the <Face id={me.look} />.</div>
                 {me.isCopycat ? (
-                  <p className="mt-2 text-cream/80">This face is stolen: you don't know its traits. Stand next to someone and press <b>E</b> to copy their face and learn one of its secrets — as many times as you like. Careful: your stolen face may flicker at the end of a round. Get an innocent voted out, or survive all {ROUNDS} rounds. At the archery range, cauldron and bell (F) you have to prove a trait in public: you only know one, so choose carefully.</p>
+                  <p className="mt-2 text-cream/80">This face is stolen: you don't know its traits. Stand next to someone and press <b>E</b> to copy their face and learn one of its secrets — as many times as you like. Careful: your stolen face may flicker at the end of a round. Get an innocent voted out, or survive all {ROUNDS} rounds. At the archery range, cauldron and bell (F) you have to prove a trait in public: you only know one, so choose carefully. One station per round, and not the same one twice in a row.</p>
                 ) : (
                   <>
                     <p className="mt-2 text-cream/80">Your secret traits (only you know them):</p>
                     <div className="mt-1 text-lantern">{SLOTS.map((s, i) => `${s}: ${VALUES[i][me.known[i]!]}`).join(' · ')}</div>
-                    <p className="mt-2 text-cream/80">Stand next to someone and press <b>C</b> to challenge them on a trait. Vote the Copycat out at a town meeting (after rounds 3 and 6). Visit the archery range, cauldron and bell (F) to prove your traits in public; a HIT gives your challenge back.</p>
+                    <p className="mt-2 text-cream/80">Stand next to someone and press <b>C</b> to challenge them on a trait. Vote the Copycat out at a town meeting (after rounds 3 and 6). Visit the archery range, cauldron and bell (F) to prove your traits in public; a HIT gives your challenge back. One station per round, and not the same one twice in a row.</p>
                   </>
                 )}
               </div>

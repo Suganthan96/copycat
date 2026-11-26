@@ -1,5 +1,5 @@
 // Where the live game is. Shared by the browser and the relay server.
-export const GAME_ADDRESS = '0x939f24A5C44600B9B62dE129C5E68013bee33494' as const
+export const GAME_ADDRESS = '0x8223847C3AF2599394434b7340DbD8E886B56cb5' as const
 export const TOKEN_ADDRESS = '0xf83c0Bc1e01B825BB087706cb3c6b43ed069A0EA' as const
 export const RPC_URL = 'https://ethereum-sepolia-rpc.publicnode.com'
 export const EXPLORER = 'https://sepolia.etherscan.io'

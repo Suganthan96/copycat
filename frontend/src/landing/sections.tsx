@@ -126,7 +126,7 @@ const ACTIONS = [
     text: 'Walk the village in 8 directions. Press two keys to go diagonally.',
   },
   { name: 'CHALLENGE', who: 'Everyone, once (win it back at a station)', keys: <Keycap>C</Keycap>, lock: true, text: 'Next to someone, ask them one secret trait. They answer, the Copycat has to bluff, and only you see MATCH or MISMATCH.' },
-  { name: 'STATIONS', who: 'Everyone, each once per round', keys: <Keycap>F</Keycap>, text: 'Shoot your Rune at the archery range, pour your Colour into the cauldron, ring the bell your Number. HIT or MISS shows over your head for all to see.' },
+  { name: 'STATIONS', who: 'Everyone, one per round, not the same twice in a row', keys: <Keycap>F</Keycap>, text: 'Shoot your Rune at the archery range, pour your Colour into the cauldron, ring the bell your Number. HIT or MISS shows over your head for all to see.' },
   { name: 'COPY', who: 'Copycat only, unlimited', keys: <Keycap>E</Keycap>, copycat: true, text: 'Take their face and learn one of their traits. The lanterns go out and everyone is scattered.' },
   { name: 'SPOT THE GLITCH', who: 'Everyone', keys: <EyeIcon />, text: 'At the end of each round the Copycat flickers half the time. No marker stays behind.' },
   { name: 'VOTE', who: 'Everyone', keys: <MouseIcon />, lock: true, text: 'At the meetings after rounds 3 and 6, send someone away or skip. Ballots stay sealed.' },

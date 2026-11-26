@@ -28,7 +28,8 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///  - Challenge: once (a station HIT gives it back). Asks the target avatar for one trait; only the
 ///    challenger learns MATCH / MISMATCH. Crew always answer truthfully; the Copycat answers with its bluffs.
 ///  - Stations: archery / cauldron / bell test trait slot 0 / 1 / 2 of the face you wear. HIT = right answer
-///    and good timing. Shown publicly over the avatar.
+///    and good timing. Shown publicly over the avatar. One station per round, and never the one you used
+///    last; a copy wipes that memory with the rest of the evidence (or it would give look-alikes away).
 ///  - Glitch: end of every round, 50% chance the Copycat's face flickers on every avatar wearing it (public).
 contract CopycatGame is ZamaEthereumConfig {
     // ------------------------------------------------------------------ constants
@@ -96,6 +97,7 @@ contract CopycatGame is ZamaEthereumConfig {
         euint8[3][4] traits; // by face, slot: the faces' secret traits 0..7; nobody
         euint8[3][4] known; // by seat, slot: what this seat knows about its current face; seat only
         ebool[4] canChallenge; // by seat; seat only
+        euint8[4] lastStation; // by seat: the station it used last (0..2), or NONE; nobody
         euint8[4] lookOfAvatar; // by avatar: which face it shows; all 4 players (to draw the map)
         // this round's bundles (by seat)
         euint8[4] copyTarget;
@@ -314,6 +316,7 @@ contract CopycatGame is ZamaEthereumConfig {
             FHE.allowThis(yes);
             FHE.allow(yes, p);
             h.canChallenge[s] = yes;
+            h.lastStation[s] = _keep(FHE.asEuint8(NONE));
         }
 
         r.phase = Phase.Playing;
@@ -455,18 +458,25 @@ contract CopycatGame is ZamaEthereumConfig {
         FHE.allow(result, p);
         h.challengeResult[s] = result;
 
-        // --- stations: HIT = right answer for the face you wear AND good timing
+        // --- stations: HIT = right answer for the face you wear AND good timing. Only the first allowed
+        // station of the bundle counts: one per round, and not the one this seat used last
         ebool regained = FHE.asEbool(false);
+        ebool used = FHE.asEbool(false);
+        euint8 last = h.lastStation[s];
+        euint8 newLast = last;
         euint8[3] memory code;
         euint8 hitCode = FHE.asEuint8(ST_HIT);
         euint8 missCode = FHE.asEuint8(ST_MISS);
         euint8 unused = FHE.asEuint8(ST_UNUSED);
         for (uint8 k = 0; k < SLOTS; k++) {
-            ebool tried = FHE.lt(h.station[s][k], UNKNOWN);
-            ebool hit = FHE.and(FHE.eq(h.station[s][k], h.faceTrait[s][k]), h.timed[s][k]);
+            ebool tried = FHE.and(FHE.lt(h.station[s][k], UNKNOWN), FHE.and(FHE.ne(last, k), FHE.not(used)));
+            used = FHE.or(used, tried);
+            newLast = FHE.select(tried, FHE.asEuint8(k), newLast);
+            ebool hit = FHE.and(tried, FHE.and(FHE.eq(h.station[s][k], h.faceTrait[s][k]), h.timed[s][k]));
             regained = FHE.or(regained, hit);
             code[k] = FHE.select(tried, FHE.select(hit, hitCode, missCode), unused);
         }
+        h.lastStation[s] = _keep(newLast);
         // publish under the seat's avatar, not the seat
         for (uint8 a = 0; a < SEATS; a++) {
             ebool mine = FHE.eq(h.av[s], a);
@@ -523,7 +533,11 @@ contract CopycatGame is ZamaEthereumConfig {
 
         // the lanterns go out: after a copy every seat gets a fresh random avatar
         euint8[4] memory shuffled = _shuffle([h.av[0], h.av[1], h.av[2], h.av[3]]);
-        for (uint8 s = 0; s < SEATS; s++) _setAv(r, h, s, FHE.select(copied, shuffled[s], h.av[s]));
+        euint8 none = FHE.asEuint8(NONE);
+        for (uint8 s = 0; s < SEATS; s++) {
+            _setAv(r, h, s, FHE.select(copied, shuffled[s], h.av[s]));
+            h.lastStation[s] = _keep(FHE.select(copied, none, h.lastStation[s]));
+        }
         // what each avatar looks like now
         for (uint8 a = 0; a < SEATS; a++) {
             euint8 face = FHE.asEuint8(0);

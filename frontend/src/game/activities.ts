@@ -11,7 +11,7 @@
 //  - the Copycat knows just one trait of a stolen face, so the other two stations are a gamble -
 //    but a timing miss gives everyone an excuse ("I just mistimed it")
 //  - a HIT gives back your challenge if you've used it
-//  - each player can use each station once per round
+//  - one station per round, and not the same one twice in a row (a copy wipes which one you used last)
 
 import type { StationKind } from './mapData'
 
