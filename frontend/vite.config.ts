@@ -47,6 +47,7 @@ export default defineConfig({
     port: 5173,
     headers,
     host: true,                                     // friends on the same Wi-Fi can open your LAN address
+    allowedHosts: ['.trycloudflare.com'],           // friends elsewhere: `cloudflared tunnel --url http://localhost:5173` gives an https link
     proxy: { '/ws': { target: `ws://localhost:${process.env.RELAY_PORT ?? 8787}`, ws: true } },
   },
   preview: { headers },

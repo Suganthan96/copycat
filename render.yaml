@@ -1,0 +1,13 @@
+# The movement relay (frontend/server/server.ts) as a Render web service, for the Vercel site.
+# Render: New > Blueprint > pick this repo. Then set VITE_RELAY_URL=wss://<service>.onrender.com/ws on Vercel.
+services:
+  - type: web
+    name: copycat-relay
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci
+    startCommand: npx tsx server/server.ts
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
