@@ -1,4 +1,4 @@
-import { Header, Hero, Steps, Actions, Roles, FairPlay, ClosingBand, Footer } from '../landing/sections'
+import { Header, Hero, Steps, Actions, Roles, FairPlay, UnderTheHood, ClosingBand, Footer } from '../landing/sections'
 
 // The landing page. Layout, copy and visual rules come from the "Copycat - Landing Page Plan" doc.
 // It loads no game code: Phaser and the map download only after a Play button is pressed.
@@ -12,6 +12,7 @@ export default function Landing({ onPlayers, onBots }: { onPlayers: () => void; 
         <Actions />
         <Roles />
         <FairPlay />
+        <UnderTheHood />
         <ClosingBand onPlayers={onPlayers} onBots={onBots} />
       </main>
       <Footer />

@@ -1,5 +1,5 @@
 // The landing page sections, top to bottom (see the "Copycat - Landing Page Plan" doc).
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   GITHUB, HERO_NAMES, heroSrc, PlayButtons, PrimaryButton, SectionTitle, Reveal, card, quietBorder,
   LockIcon, Keycap, MouseIcon, EyeIcon,
@@ -206,6 +206,78 @@ export function FairPlay() {
           ))}
         </ul>
         <p className="mt-8 text-center text-lg text-cream/50">Built on Zama FHEVM.</p>
+      </div>
+    </Reveal>
+  )
+}
+
+// ---------------------------------------------------------------- under the hood: Zama + the game wallet
+const art = (name: string) => `/landing/${name}.png`
+const ZAMA = [
+  { img: art('hero-0'), title: 'Secret roles', text: 'Only you can open yours' },
+  { img: art('hero-3'), title: 'Copies', text: 'Nobody sees who copied', glitch: true },
+  { img: art('prop-archery'), title: 'Stations', text: 'Only HIT or MISS shows' },
+  { img: art('hero-1'), title: 'Challenges', text: 'Only the asker sees the answer' },
+  { img: art('prop-well'), title: 'Votes', text: 'Counted while sealed' },
+  { img: art('prop-chest'), title: 'Stakes', text: 'Encrypted chips and pot' },
+]
+
+function WalletIcon() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M2 4h11v9H2zM2 4l8-2v2M10 8h4v2h-4z" />
+    </svg>
+  )
+}
+
+function FlowArrow({ label }: { label: string }) {
+  return (
+    <div className="flex shrink-0 flex-col items-center justify-center gap-1 px-1 text-center sm:w-28">
+      <span className="text-base leading-5 text-lantern">{label}</span>
+      <span className="font-pixel text-sm text-lantern/70" aria-hidden="true"><span className="sm:hidden">&darr;</span><span className="hidden sm:inline">&rarr;</span></span>
+    </div>
+  )
+}
+
+function FlowNode({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center text-center">
+      <div className="flex h-16 items-end justify-center">{icon}</div>
+      <h4 className="mt-2 font-pixel text-[10px] leading-5 text-cream">{title}</h4>
+      <p className="text-lg leading-6 text-cream/60">{text}</p>
+    </div>
+  )
+}
+
+export function UnderTheHood() {
+  return (
+    <Reveal id="zama" className="scroll-mt-20 px-4 pb-[72px] md:pb-[120px]">
+      <div className="mx-auto max-w-[1040px]">
+        <SectionTitle kicker="Built on Zama FHEVM">UNDER THE HOOD</SectionTitle>
+
+        <h3 className="mb-4 text-center font-pixel text-[11px] leading-5 text-cipher">ENCRYPTED WITH ZAMA</h3>
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {ZAMA.map(z => (
+            <li key={z.title} className={`${card} relative flex flex-col items-center border-cipher/25 px-3 pb-4 pt-5 text-center`}>
+              <LockIcon className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-cipher" />
+              <img src={z.img} alt="" aria-hidden="true" className={`h-14 w-auto object-contain ${z.glitch ? 'cc-glitch-loop' : ''}`} />
+              <h4 className="mt-3 font-pixel text-[10px] leading-5 text-cream">{z.title}</h4>
+              <p className="mt-1 text-lg leading-5 text-cream/60">{z.text}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div className={`${card} mt-5 border-lantern/30 px-5 py-6 md:px-8`}>
+          <h3 className="mb-5 text-center font-pixel text-[11px] leading-5 text-lantern">YOUR GAME WALLET</h3>
+          <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
+            <FlowNode icon={<span className="text-cipher"><WalletIcon /></span>} title="YOUR WALLET" text="MetaMask, Rabby, any wallet" />
+            <FlowArrow label="sign once, free" />
+            <FlowNode icon={<img src={art('hero-2')} alt="" aria-hidden="true" className="h-16 w-auto" />} title="GAME WALLET" text="A burner made in this browser" />
+            <FlowArrow label="top up once" />
+            <FlowNode icon={<span className="flex items-end gap-1"><img src={art('prop-bell')} alt="" aria-hidden="true" className="h-14 w-auto" /><img src={art('prop-cauldron')} alt="" aria-hidden="true" className="h-11 w-auto" /></span>} title="PLAYS FOR YOU" text="Pays every move, no pop-ups" />
+          </div>
+          <p className="mt-5 text-center text-lg text-cream/45">Top up 0.02 Sepolia test ETH once. Same signature, same game wallet. Withdraw what's left any time.</p>
+        </div>
       </div>
     </Reveal>
   )

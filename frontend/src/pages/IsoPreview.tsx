@@ -54,6 +54,7 @@ function heroSheet() {
 //   village.webp: the largest 2.4:1 rectangle that fits inside the diamond-shaped world, so no
 //                 empty corners; the page scales it to cover the screen (phones see the middle)
 //   hero-0..3.png: each hero standing, 3x size, trimmed to the drawing
+//   prop-*.png: the stations, the well and the chest, 2x size, trimmed
 function exportLandingArt() {
   const map = generateVillage()
   const world = renderIso(map, 7, false).canvas
@@ -90,5 +91,6 @@ function exportLandingArt() {
   return {
     'village.webp': bg.toDataURL('image/webp', 0.78),
     ...Object.fromEntries(HEROES.map((_, i) => [`hero-${i}.png`, trim(p.heroHiRes(i, 1, 3)).toDataURL('image/png')])),
+    ...Object.fromEntries((['archery', 'cauldron', 'bell', 'well', 'chest'] as const).map(k => [`prop-${k}.png`, trim(p.propHiRes(k, 2)).toDataURL('image/png')])),
   }
 }

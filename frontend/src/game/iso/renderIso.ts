@@ -35,6 +35,7 @@ export interface IsoPainter {
   heroSprite: (i: number, marker?: boolean, view?: number, step?: number) => IsoSprite
   /** a standing hero painted `scale` times larger (sharp art for the landing page) */
   heroHiRes: (i: number, view?: number, scale?: number) => HTMLCanvasElement
+  propHiRes: (type: PropType, scale?: number) => HTMLCanvasElement
 }
 
 const hashXY = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0
@@ -162,7 +163,20 @@ export function createIsoPainter(map: VillageMap, seed = 7): IsoPainter {
     return c
   }
 
-  return { W, H, C, toTile, paintGround, objects, depthOf, sprite, heroSprite, heroHiRes }
+  // a single prop (station, chest, well...) drawn at `scale`, for the landing page
+  const propHiRes = (type: PropType, scale = 2) => {
+    const [l, t, r, btm] = [86, 104, 86, 82]
+    const { c, ctx } = newCtx((l + r) * scale, (t + btm) * scale)
+    const at = C(0, 0)
+    ctx.scale(scale, scale)
+    ctx.translate(l - at[0], t - at[1])
+    g = ctx
+    s = (hashStr(`prop|${type}`) % 2147483646) + 1
+    drawProp(0, 0, type)
+    return c
+  }
+
+  return { W, H, C, toTile, paintGround, objects, depthOf, sprite, heroSprite, heroHiRes, propHiRes }
 
   // ------------------------------------------------------------------ ground
   function paintGround(): HTMLCanvasElement {
