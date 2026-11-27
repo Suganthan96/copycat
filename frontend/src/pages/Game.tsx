@@ -60,7 +60,10 @@ function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
   const mm = `${Math.floor(st.timeLeft / 60)}:${String(st.timeLeft % 60).padStart(2, '0')}`
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-      <div className={`${panel} border-lantern px-3 py-2 font-pixel text-xs text-lantern`}>COPYCAT</div>
+      <div className={`${panel} flex items-center gap-2 border-lantern py-1 pl-2 pr-3 font-pixel text-xs text-lantern`}>
+        <img src="/brand/logo-mark.svg" alt="" className="h-7 w-auto" draggable={false} />
+        COPYCAT
+      </div>
       <div className={`${panel} px-3 py-2 font-pixel text-xs`}>
         ROUND {st.round} / {ROUNDS}
         {st.phase === 'play' && <span className={st.timeLeft <= 10 ? 'ml-3 text-red-400' : 'ml-3 text-cipher'}>⏱ {mm}</span>}
