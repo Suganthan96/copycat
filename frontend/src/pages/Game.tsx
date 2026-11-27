@@ -61,7 +61,7 @@ function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
       <div className={`${panel} flex items-center gap-2 border-lantern py-1 pl-2 pr-3 font-pixel text-xs text-lantern`}>
-        <img src="/brand/logo-mark.svg" alt="" className="h-7 w-auto" draggable={false} />
+        <img src="/brand/logo-mark.svg" alt="" width={32} height={28} style={{ width: 32, height: 28 }} className="shrink-0" draggable={false} />
         COPYCAT
       </div>
       <div className={`${panel} px-3 py-2 font-pixel text-xs`}>
