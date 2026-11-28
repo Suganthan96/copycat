@@ -70,6 +70,53 @@ A tie, or fewer than 2 votes, sends nobody away. Tactics for both sides are in [
 | **Public decryption with KMS proofs** (`makePubliclyDecryptable`, `checkSignatures`) | Public station HIT/MISS, the copied and glitched face, vote tallies, stake checks and the final reveal of every role, all verified onchain |
 | **ERC-7984 confidential token** (OpenZeppelin Confidential Contracts) | Chips: stakes, the pot and payouts move with encrypted amounts |
 
+### Zama in game order, and where it is in the code
+
+Contract: `contracts/contracts/CopycatGame.sol`
+
+| Game step | What Zama does | Function |
+|---|---|---|
+| 1. Staking chips | The stake moves as a confidential token, and the contract checks you paid exactly the stake without seeing the amount. Only "paid: yes or no" is made public | `joinRoom` |
+| 2. Starting | The "everyone paid" answers are publicly decrypted, and the contract checks the KMS proof before dealing | `startGame` |
+| 3. The deal | Encrypted randomness picks the Copycat and every face's traits | `startGame` |
+| 4. Who's who | Which wallet controls which character is an encrypted shuffle, reshuffled after each copy | `_swapWithRandom` |
+| 5. Each round | Every player sends one encrypted bundle: copy target, challenge, bluffs and station answers | `submitRound` |
+| 6. Stations and challenges | Answers are compared while encrypted. The station rule (one per round, not twice in a row) is enforced on encrypted data | `_resolveSeat` |
+| 7. Copy | The copy is applied on encrypted data, and the Copycat learns one random trait, without anyone seeing which | `_finishRound` |
+| 8. Glitch | An encrypted coin flip decides whether the Copycat flickers | `_finishRound` |
+| 9. Public results | Only HIT/MISS, the copied face and the glitched face are made publicly decryptable | `_finishRound` |
+| 10. Votes | Encrypted ballots are added up while encrypted, and totals open when every ballot is in, checked with a proof | `vote`, `closeVote`, `resolveVote` |
+| 11. The end | Every role and the full character mapping are publicly decrypted, with a proof the contract checks | `resolveVote`, `settle` |
+| 12. Payout | Winners are paid in the confidential token, with encrypted amounts | `_pay` |
+
+**Who can decrypt what:** `FHE.allow` gives each player access to only their own role and traits, and gives only the challenger the result of a challenge.
+
+Browser: `frontend/src/chain/player.ts`
+
+| What | Function |
+|---|---|
+| Start Zama's SDK and load its public key once (about 50 MB) | `constructor`, `prepare` |
+| Encrypt your round bundle and your vote before sending | `submitRound`, `vote`, `encrypt` |
+| Private decryption ("Decrypt my role", challenge results), signed by the game wallet | `openPrivate` |
+| Public decryption, with the KMS proof the contract checks | `openPublic` |
+
+The cross-origin isolation headers that let Zama's encryption use several threads are in `frontend/vite.config.ts` and `frontend/vercel.json`.
+
+### Free rooms and Custom rooms
+
+The encryption is the same in both. The only difference is whether chips are involved.
+
+| Zama feature | Free | Custom |
+|---|---|---|
+| Secret roles and traits | ✅ | ✅ |
+| Encrypted rounds, stations, challenges and copies | ✅ | ✅ |
+| Sealed votes | ✅ | ✅ |
+| Proven reveal at the end | ✅ | ✅ |
+| Confidential token (stake, pot, payout) | ❌ | ✅ |
+
+- **Free:** no chips. The contract skips every token step when the stake is 0.
+- **Custom:** the chips are free test tokens that the game hands out, but they really move as ERC-7984 confidential tokens. Each stake goes into the contract, and the pot is paid to the winners, with encrypted amounts. Play one Custom game to see every Zama feature at work.
+
 ### What stays secret, and what is public
 
 | Secret (encrypted) | Public |
