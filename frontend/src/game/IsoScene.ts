@@ -44,6 +44,7 @@ interface Avatar {
   turnAt: number                      // next time it may turn one step
   step: number                        // current walk frame (-1, 0, 1)
   foot: 1 | -1
+  steps: { x: number; y: number }[]   // online: steps received but not walked yet
   moving: boolean
 }
 
@@ -99,7 +100,7 @@ export class IsoScene extends Phaser.Scene {
       this.avatars.push({
         id: i, look: face, tx: sp.x, ty: sp.y, homeX: sp.x, homeY: sp.y, img,
         badge: label('#ffffff'), seat: label('#f59e0b').setVisible(false),
-        dir: 0, want: 0, turnAt: 0, step: 0, foot: 1, moving: false,
+        dir: 0, want: 0, turnAt: 0, step: 0, foot: 1, moving: false, steps: [],
       })
     })
     const you = this.avatars[this.me]
@@ -167,6 +168,7 @@ export class IsoScene extends Phaser.Scene {
     this.tweens.killTweensOf(this.avatars.map(a => a.img))
     this.avatars.forEach((a, i) => {
       a.moving = false
+      a.steps = []
       this.setLook(a, this.match.state.players[i].look)
       const at = this.match.state.pos[i]
       if (at) this.moveInstant(a, at.x, at.y)
@@ -179,12 +181,24 @@ export class IsoScene extends Phaser.Scene {
   /** online: another player took a step (or the relay put us back) */
   private remoteStep(a: Avatar) {
     const at = this.match.state.pos[a.id]
-    if (!at || this.busy || (a.tx === at.x && a.ty === at.y)) return
-    const near = Math.max(Math.abs(at.x - a.tx), Math.abs(at.y - a.ty)) <= 1
-    if (!near || a.id === this.me) { this.tweens.killTweensOf(a.img); a.moving = false; this.moveInstant(a, at.x, at.y); return }
-    // several steps can arrive in a burst: finish the one in progress at once, then take the new one
-    if (a.moving) { this.tweens.killTweensOf(a.img); a.moving = false; this.moveInstant(a, a.tx, a.ty) }
-    this.stepTo(a, at.x, at.y, undefined, true)
+    if (!at || this.busy) return
+    if (a.id === this.me) {
+      if (a.tx !== at.x || a.ty !== at.y) { this.tweens.killTweensOf(a.img); a.moving = false; this.moveInstant(a, at.x, at.y) }
+      return
+    }
+    // steps can arrive in bursts (a busy network or machine): queue them and walk each one, a little faster to catch up
+    const last = a.steps.length ? a.steps[a.steps.length - 1] : { x: a.tx, y: a.ty }
+    if (last.x === at.x && last.y === at.y) return
+    if (Math.max(Math.abs(at.x - last.x), Math.abs(at.y - last.y)) > 1 || a.steps.length > 6) {
+      a.steps = []; this.tweens.killTweensOf(a.img); a.moving = false; this.moveInstant(a, at.x, at.y); return
+    }
+    a.steps.push({ x: at.x, y: at.y })
+    if (!a.moving) this.walkQueue(a)
+  }
+  private walkQueue(a: Avatar) {
+    const next = a.steps.shift()
+    if (!next || this.busy) { a.steps = []; return }
+    this.stepTo(a, next.x, next.y, () => this.walkQueue(a), true, a.steps.length ? 0.6 : 1)
   }
 
   /** online: steps that arrived while an animation was running */
@@ -262,12 +276,12 @@ export class IsoScene extends Phaser.Scene {
     this.pose(a)
   }
 
-  private stepTo(a: Avatar, nx: number, ny: number, done?: () => void, trusted = false) {
+  private stepTo(a: Avatar, nx: number, ny: number, done?: () => void, trusted = false, pace = 1) {
     const dx = nx - a.tx, dy = ny - a.ty
     this.face(a, dx, dy)                       // always turn, even if the way is blocked
     if (!trusted && !this.canStep(a.tx, a.ty, dx, dy, a)) { done?.(); return }
     // left/right diagonals cover twice the screen distance, so give them a bit longer
-    const duration = dx && dy ? (dx === dy ? STEP_MS : STEP_MS * 1.4) : STEP_MS
+    const duration = (dx && dy ? (dx === dy ? STEP_MS : STEP_MS * 1.4) : STEP_MS) * pace
     const [sx, sy] = this.painter.C(nx, ny)
     a.img.setDepth(Math.max(a.tx + a.ty, nx + ny) + 0.5)
     a.tx = nx
@@ -429,8 +443,10 @@ export class IsoScene extends Phaser.Scene {
     const cam = this.cameras.main
     play('copy', 0.9)                                   // a face was stolen...
     this.time.delayedCall(120, () => play('lightsOut'))  // ...and the lanterns go out
-    cam.fadeOut(450, 8, 6, 20)
-    cam.once('camerafadeoutcomplete', () => {
+    // plain timers, not the camera's fade events: if a fade was already running (or the tab was in the
+    // background) those events never came, and the map kept the old faces and stayed frozen
+    cam.fade(450, 8, 6, 20, true)
+    window.setTimeout(() => {
       this.tweens.killTweensOf(this.avatars.map(a => a.img))
       if (this.match.online) this.syncAll()
       else {
@@ -438,12 +454,12 @@ export class IsoScene extends Phaser.Scene {
         this.avatars.forEach((a, i) => { a.moving = false; this.moveInstant(a, spots[i][0], spots[i][1]); this.face(a, 1, 1, true) })
         this.refreshBadges()
       }
-      this.time.delayedCall(500, () => {
-        cam.fadeIn(700, 8, 6, 20)
+      window.setTimeout(() => {
+        cam.fadeFrom(700, 8, 6, 20, true)
         play('lightsOn', 0.8)
-        cam.once('camerafadeincomplete', () => { this.busy = false; this.catchUp() })
-      })
-    })
+        window.setTimeout(() => { this.busy = false; this.catchUp() }, 750)
+      }, 500)
+    }, 500)
   }
 
   // everyone walks (slides) to a seat around the well; seat order left -> right on screen = A, B, C, D
@@ -458,7 +474,7 @@ export class IsoScene extends Phaser.Scene {
     order.forEach((a, i) => {
       const [x, y] = seats[i]
       const [px, py] = this.painter.C(x, y)
-      a.tx = x; a.ty = y; a.moving = false
+      a.tx = x; a.ty = y; a.moving = false; a.steps = []
       this.tweens.add({ targets: a.img, x: px, y: py, duration: 900, ease: 'Sine.inOut', onComplete: () => a.img.setDepth(x + y + 0.5) })
       a.seat.setText('ABCD'[i]).setVisible(true)
     })
@@ -477,6 +493,9 @@ export class IsoScene extends Phaser.Scene {
     const st = this.match.state
     this.marker.setPosition(you.img.x, you.img.y - 76 + Math.sin(time / 220) * 3)
     for (const a of this.avatars) {
+      // the map always shows the faces the game says (a missed event must never leave a stale face)
+      const look = st.players[a.id]?.look
+      if (!this.busy && look !== undefined && a.look !== look) this.setLook(a, look)
       this.turnTick(a, time)
       a.badge.setPosition(a.img.x, a.img.y - (a.look === 0 ? 112 : 92))
       a.seat.setPosition(a.img.x - 26, a.img.y - 60)

@@ -115,6 +115,14 @@ export class Lobby {
       const room = await getRoom(id)
       if (this.player !== p) return
       const seat = this.seatIn(room)
+      // a game whose round ended minutes ago with nobody moving it on is stalled: don't walk back into it
+      const stalled = room.phase !== Phase.Lobby && Number(room.deadline) > 0 && Date.now() / 1000 > Number(room.deadline) + 300
+      if (stalled) {
+        try { localStorage.removeItem(LAST()) } catch { /* private mode */ }
+        window.history.replaceState(window.history.state, '', location.search.replace(/&room=[^&]*/i, ''))
+        this.set({ notice: `Room ${roomCode(id)} has stalled (nobody has played for a while), so you weren't put back in it.` })
+        return
+      }
       if (seat >= 0 && room.phase !== Phase.Done && room.phase !== Phase.None) this.enterRoom(id, room)
     } catch { /* no such room */ }
   }

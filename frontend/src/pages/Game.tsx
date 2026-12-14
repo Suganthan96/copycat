@@ -58,6 +58,8 @@ const btnBig = `${btnMain} cc-btn--big w-full`
 
 function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
   const mm = `${Math.floor(st.timeLeft / 60)}:${String(st.timeLeft % 60).padStart(2, '0')}`
+  // after a copy two avatars share a face; say so for as long as it lasts
+  const twin = st.players.map(p => p.look).find((l, i, all) => all.indexOf(l) !== i)
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
       <div className={`${panel} flex items-center gap-2 border-lantern py-1 pl-2 pr-3 font-pixel text-xs text-lantern`}>
@@ -68,6 +70,7 @@ function TopBar({ st, onExit }: { st: MatchState; onExit: () => void }) {
         ROUND {st.round} / {ROUNDS}
         {st.phase === 'play' && <span className={st.timeLeft <= 10 ? 'ml-3 text-red-400' : 'ml-3 text-cipher'}>⏱ {mm}</span>}
         {st.phase === 'meeting' && <span className="ml-3 text-lantern">MEETING{st.net && st.timeLeft > 0 ? ` ⏱ ${mm}` : ''}</span>}
+        {twin !== undefined && <div className="mt-1.5 text-center text-[10px] text-purple-300">⚠ TWO {HEROES[twin].name.toUpperCase()}S: ONE IS FAKE</div>}
       </div>
       <div className="flex gap-2">
         <MuteButton />
@@ -154,21 +157,21 @@ function ActionBar({ st, match }: { st: MatchState; match: MatchLike }) {
         )}
         {me.isCopycat && (
           <button className={btnCopy} disabled={!match.canCopy(st.me, t)} onClick={() => match.youCopy()}>
-            COPY (E)
+            {st.net && (st.round === 3 || st.round === 6) ? 'NO COPY BEFORE A MEETING' : 'COPY (E)'}
           </button>
         )}
         <button className={btnMain} disabled={!match.canChallenge(st.me, t)} onClick={() => match.askChallenge()}>
           CHALLENGE (C)
         </button>
-        {match.sealNow && match.canSealNow?.() && (
-          <button className={btnMain} onClick={() => match.sealNow!()} title="Send your round now, so it opens sooner">
-            END TURN
-          </button>
-        )}
         <span className="text-cream/45">WASD to move</span>
       </div>
     </div>
   )
+}
+
+/** the same gold letter that floats over each hero's seat at the well */
+function SeatTag({ letter }: { letter: string }) {
+  return <b className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border-2 border-lantern bg-lantern/20 font-pixel text-sm text-lantern">{letter}</b>
 }
 
 function Modal({ children, wide }: { children: ReactNode; wide?: boolean }) {
@@ -238,7 +241,7 @@ function Screens({ st, match }: { st: MatchState; match: MatchLike }) {
         <Modal>
           <Title>CHALLENGE</Title>
           <p>You challenge the <Face id={st.players[m.target].look} />. Which trait should they prove?</p>
-          <p className="mt-1 text-cream/60">You'll only learn MATCH or MISMATCH — never the trait itself. {st.net ? 'It is sealed into your round, and you get the verdict when the round is resolved.' : 'One challenge per game.'}</p>
+          <p className="mt-1 text-cream/60">You'll only learn MATCH or MISMATCH — never the trait itself. {st.net ? 'It is checked onchain on encrypted data, and the verdict opens for you alone in a few seconds.' : 'One challenge per game.'}</p>
           <div className="mt-4 grid grid-cols-3 gap-2">
             {SLOTS.map((s, i) => <button key={s} className={btnMain} onClick={() => match.challengeSlot(i)}>{s.toUpperCase()}</button>)}
           </div>
@@ -296,7 +299,7 @@ function Screens({ st, match }: { st: MatchState; match: MatchLike }) {
                   onClick={() => match.pickVote(id)}
                   className={`flex items-center justify-between rounded border-2 px-3 py-2 text-left disabled:opacity-50 ${m.choice === id ? 'border-lantern bg-lantern/15' : 'border-cream/30 hover:border-cream/70'}`}
                 >
-                  <span className="flex items-center gap-3"><b className="font-pixel text-xs text-lantern">{'ABCD'[i]}</b><Face id={st.players[id].look} />{id === st.me && <span className="text-cream/60">(you)</span>}</span>
+                  <span className="flex items-center gap-3"><SeatTag letter={'ABCD'[i]} /><Face id={st.players[id].look} />{id === st.me && <span className="text-cream/60">(you)</span>}</span>
                   <span className="flex gap-2">
                     {mark === 'mismatch' && <span className="text-red-400">✗ failed your challenge</span>}
                     {mark === 'match' && <span className="text-green-300">✓ passed</span>}
@@ -322,7 +325,7 @@ function Screens({ st, match }: { st: MatchState; match: MatchLike }) {
           <div className="mt-3 flex flex-col gap-1">
             {st.players.map(p => (
               <div key={p.id} className="flex justify-between">
-                <span><Face id={p.look} />{p.id === st.me && <span className="text-cream/60"> (you)</span>}</span>
+                <span className="flex items-center gap-2">{st.net && <SeatTag letter={'ABCD'[p.id]} />}<Face id={p.look} />{p.id === st.me && <span className="text-cream/60"> (you)</span>}</span>
                 <span className="text-lantern">{counts.get(p.id) ?? 0} vote{counts.get(p.id) === 1 ? '' : 's'}</span>
               </div>
             ))}

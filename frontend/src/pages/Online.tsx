@@ -54,7 +54,8 @@ function Lobby({ store, onBack, onBots }: { store: LobbyStore; onBack: () => voi
   }, [code, hadRoom])
 
   if (snap.match) {
-    return <GameView match={snap.match} onExit={onBack}><ChainHud match={snap.match} /></GameView>
+    // EXIT forgets the room, so coming back doesn't walk you straight into it again
+    return <GameView match={snap.match} onExit={() => { store.drop(); onBack() }}><ChainHud match={snap.match} /></GameView>
   }
   const funded = snap.balance !== null && snap.balance >= LOW_BALANCE
   const inGame = snap.room && snap.room.phase !== Phase.Lobby
@@ -67,13 +68,13 @@ function Lobby({ store, onBack, onBots }: { store: LobbyStore; onBack: () => voi
       </div>
 
       <header className="relative z-20 mx-auto flex h-16 max-w-[1040px] items-center justify-between px-4">
-        <button onClick={onBack} className="flex items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern" aria-label="Back to the home page">
+        <button onClick={() => { store.drop(); onBack() }} className="flex items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lantern" aria-label="Back to the home page">
           <img src="/brand/logo-mark.svg" alt="" className="h-10 w-auto" draggable={false} />
           <img src="/brand/logo-word.svg?v=3" alt="" className="hidden h-4 w-auto sm:block sm:h-5" draggable={false} />
         </button>
         <div className="flex items-center gap-4">
           <WalletButton />
-          <button onClick={onBack} className="text-xl text-cream/80 hover:text-lantern">← Back</button>
+          <button onClick={() => { store.drop(); onBack() }} className="text-xl text-cream/80 hover:text-lantern">← Back</button>
         </div>
       </header>
 

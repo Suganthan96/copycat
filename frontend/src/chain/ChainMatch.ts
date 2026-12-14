@@ -18,6 +18,7 @@ import { NONE, Phase, Player, UNKNOWN, Winner, chainNow, errText, getRoom, sleep
 
 const PLAZA = { x: 36, y: 22 }
 // seats around the well, left -> right on screen (same order as IsoScene.seatForMeeting), by avatar
+const MEETING_ROUNDS = [3, 6]
 const MEETING_SEATS = [[34, 25], [38, 25], [34, 20], [38, 20]].map(([x, y]) => ({ x, y }))
 const POLL_MS = 2500
 const TAKEOVER_SECONDS = 25
@@ -54,6 +55,7 @@ export class ChainMatch implements MatchLike {
   private voteSeen = 0                       // rounds whose vote we've shown
   private gatheredFor = 0                    // meeting round whose players are already seated at the well
   private gatheredAt = 0
+  private applying = false                   // a round's results (stations, copy, glitch) are being shown
   private epoch: number
   private clock = 0                          // chain time - local time
   private queue = emptyQueue()
@@ -160,12 +162,13 @@ export class ChainMatch implements MatchLike {
     if (this.loopRunning) return
     this.loopRunning = true
     this.relay.onPos = (epoch, id, x, y) => {
-      if (epoch !== this.epoch) return
+      if (epoch !== this.epoch || this.state.phase === 'meeting') return     // seated at the well: nobody moves until the vote is over
       const pos = [...this.state.pos]
       pos[id] = { x, y }
       this.state = { ...this.state, pos }
       this.emit('move', id)
     }
+    this.relay.onReplaced = () => this.setChain({ error: 'This game is open in another tab, which now has the movement connection. Close this tab and play in the other one.' })
     this.relay.onRefused = epoch => { if (epoch === this.epoch) this.setChain({ error: 'Another player is already moving your avatar on the movement server. The onchain game is not affected.' }) }
     this.claim()
     this.timers.push(setInterval(() => this.tick(), 500))
@@ -205,7 +208,7 @@ export class ChainMatch implements MatchLike {
     }
     if (r.phase === Phase.Playing && (this.state.phase === 'meeting' || this.state.round !== r.round) && this.state.phase !== 'intro' && this.gatheredFor !== r.round) this.startRound(r)
     if ((r.phase === Phase.Voting || r.phase === Phase.Tallying) && this.state.phase !== 'meeting') this.startMeeting(r)
-    if (r.phase === Phase.Voting && this.state.phase === 'meeting' && !this.state.modal) this.openMeeting()
+    if (r.phase === Phase.Voting && this.state.phase === 'meeting') this.openMeeting()
     this.updateStatus(r)
     if (r.phase === Phase.Done) await this.finish(r)
     else void this.drive(r)
@@ -247,13 +250,23 @@ export class ChainMatch implements MatchLike {
         this.resolved === resolvedOf(r) && (timeLeft === 0 || r.acted.every(Boolean) || r.step > 0)) this.gather(r)
   }
 
+  /** time's up in a meeting round: everyone freezes where they stand while the round opens on the map
+   *  (stations, and the lights-out if someone was copied); only then do they walk to the well (seatAtWell) */
   private gather(r: RoomView) {
     this.gatheredFor = r.round
-    this.gatheredAt = Date.now()
-    this.ballot = r.voted[this.seat] ? 'sent' : 'none'
+    this.gatheredAt = 0
+    this.ballot = 'none'           // the contract still shows the last meeting's ballots until this vote opens
     if (this.state.modal?.kind === 'activity' || this.state.modal?.kind === 'ask') this.commit({ modal: null })
-    this.commit({ phase: 'meeting', pos: MEETING_SEATS, reach: null, station: null })
-    this.say(`Time's up! The lantern bell rings: everyone to the well for the town meeting.`, 'alert')
+    this.commit({ phase: 'meeting', reach: null, station: null })
+    this.say(`Time's up! Everyone stops where they stand while the round is opened...`, 'alert')
+  }
+  /** everyone to their seat A-D at the well; the ballot follows a few seconds later */
+  private seatAtWell() {
+    if (this.gatheredAt) return
+    this.gatheredAt = Date.now()
+    this.commit({ pos: MEETING_SEATS })
+    this.claim()                                   // tell the movement relay (and so everyone) you're in your seat
+    this.say('The lantern bell rings: everyone to the well for the town meeting.', 'alert')
     this.emit('meeting')
   }
   private sealAt(r: RoomView) { return Number(r.deadline) - Math.min(SEAL_SECONDS, r.roundSeconds / 2) }
@@ -292,6 +305,15 @@ export class ChainMatch implements MatchLike {
   }
 
   private async applyRound(resolved: number) {
+    this.applying = true
+    try { await this.showRound(resolved) } finally {
+      this.applying = false
+      // a meeting round: the copy played out in the village first; now everyone walks to the well
+      if (this.state.phase === 'meeting' && (resolved === 3 || resolved === 6)) this.seatAtWell()
+      if (this.state.phase === 'meeting' && !this.state.modal) this.openMeeting()     // the ballot comes after the copy, never before
+    }
+  }
+  private async showRound(resolved: number) {
     this.setChain({ status: 'Decrypting the round...', working: true })
     const [res, me] = await Promise.all([this.player.roundResults(this.id), this.player.secrets(this.id, this.seat)])
     const queue = this.queue
@@ -327,7 +349,7 @@ export class ChainMatch implements MatchLike {
     this.resolved = resolved
     this.epoch = resolved
     const meeting = resolved === 3 || resolved === 6
-    const pos = meeting ? MEETING_SEATS : copied ? scatter(res.seed) : this.state.pos
+    const pos = copied ? scatter(res.seed) : this.state.pos
     this.queue = emptyQueue()
     this.sealTries = 0
     this.commit({
@@ -352,7 +374,7 @@ export class ChainMatch implements MatchLike {
     })
     this.claim()
     if (copied) {
-      this.say(`🕯 The lanterns go out... When they come back, there are TWO ${HEROES[res.copiedFace].name}s!`, 'alert')
+      this.say(`🕯 The lanterns go out... When they come back, there are TWO ${HEROES[res.copiedFace].name}s, and everyone has been moved to a new spot so the Copycat can't be followed.`, 'alert')
       if (me.isCopycat && me.look !== oldMe.look) {
         const k = me.known.findIndex(v => v !== null)
         if (k >= 0) this.say(`You took the ${HEROES[me.look].name}'s face and learned its ${SLOTS[k]}: ${VALUES[k][me.known[k]!]}.`, 'private')
@@ -389,15 +411,22 @@ export class ChainMatch implements MatchLike {
   private startMeeting(r: RoomView) {
     this.ballot = r.voted[this.seat] ? 'sent' : 'none'
     this.commit({ phase: 'meeting', round: r.round })
-    this.say(`Round ${r.round} is over. The lantern bell rings: town meeting at the well!`, 'alert')
-    this.emit('meeting')
+    this.gatheredAt = 0
+    this.seatAtWell()
     setTimeout(() => this.openMeeting(), 2000)        // in case the map isn't there to seat everyone
   }
   private openMeeting() {
     const r = this.room
-    if (this.state.phase !== 'meeting' || r.phase !== Phase.Voting || this.state.modal || this.ballot === 'sending') return
-    const wait = this.gatheredAt + 4000 - Date.now()
-    if (wait > 0) { setTimeout(() => this.openMeeting(), wait); return }
+    // with under 25 s of voting left (a late arrival, a slow decrypt), the ballot opens at once
+    const late = Number(r.deadline) - this.now() < 25
+    if (this.state.phase !== 'meeting' || r.phase !== Phase.Voting || this.ballot === 'sending') return
+    if (this.state.modal && !(late && this.state.modal.kind !== 'meeting' && this.state.modal.kind !== 'wait')) return
+    if (!late) {
+      if (this.applying) return
+      if (!this.gatheredAt) return                    // not at the well yet: seatAtWell opens it
+      const wait = this.gatheredAt + 4000 - Date.now()
+      if (wait > 0) { setTimeout(() => this.openMeeting(), wait); return }
+    }
     if (r.voted[this.seat] || this.ballot === 'sent') this.commit({ modal: { kind: 'wait', text: this.chain.status } })
     else this.commit({ modal: { kind: 'meeting', seats: [0, 1, 2, 3], choice: undefined } })
   }
@@ -495,7 +524,8 @@ export class ChainMatch implements MatchLike {
   }
   canCopy(by: number, target: number | null) {
     const p = this.state.players
-    return target !== null && by === this.state.me && target !== by && this.canAct && p[by].isCopycat && p[target].look !== p[by].look
+    // no copying in a round that ends in a meeting: faces only change out in the village, never at the well
+    return target !== null && by === this.state.me && target !== by && this.canAct && p[by].isCopycat && p[target].look !== p[by].look && !MEETING_ROUNDS.includes(this.state.round)
   }
   canChallenge(by: number, target: number | null) { return target !== null && by === this.state.me && target !== by && this.canAct && !this.state.players[by].challengeUsed }
 
@@ -510,29 +540,66 @@ export class ChainMatch implements MatchLike {
     if (this.paused || !this.canCopy(this.state.me, t)) return
     this.queue.copy = t
     this.setChain({ copy: t })
-    this.say(`You will steal this ${this.name(t!)}'s face when the round ends.`, 'private')
+    // you wear the stolen face right away, on your screen only. The others see the lights go out when the
+    // round ends: a copy can't be its own transaction, or its sender would be known as the Copycat
+    const face = this.state.players[t!].look
+    this.commit({ players: this.state.players.map(p => (p.id === this.state.me ? { ...p, look: face } : p)) })
+    this.emit('glitch', this.state.me)
+    this.say(`You take the ${HEROES[face].name}'s face. Only you see it for now: for everyone else the lights go out when the round ends, and then you learn one of its traits.`, 'private')
+    this.sealIfDone()
   }
   askChallenge() {
     const t = this.state.reach
-    if (!this.paused && this.canChallenge(this.state.me, t)) this.commit({ modal: { kind: 'ask', target: t! } })
+    if (!this.paused && this.canChallenge(this.state.me, t)) {
+      this.commit({ modal: { kind: 'ask', target: t! } })
+      // start encrypting now: by the time a trait is picked, it's ready
+      const ready = this.player.prepareChallenge(t!)
+      ready.catch(() => {})
+      this.ready = { target: t!, ready }
+    }
   }
+  private ready: { target: number; ready: ReturnType<Player['prepareChallenge']> } | null = null
+  /** an instant challenge: its own transaction, and only you can open the verdict (about 20-30 s) */
   challengeSlot(slot: number) {
     const m = this.state.modal
     if (m?.kind !== 'ask') return
-    if (this.canAct) {
-      this.queue.challenge = { target: m.target, slot }
-      this.setChain({ challenge: this.queue.challenge })
-      this.say(`You will challenge this ${this.name(m.target)} on ${SLOTS[slot]}. Your turn ends when you're done, and the verdict comes as soon as the round opens.`, 'private')
-    }
     this.commit({ modal: null })
-    this.sealIfDone()
+    if (!this.canAct) return
+    const target = m.target, face = this.state.players[target].look, round = this.state.round
+    const setUsed = (used: boolean) => this.commit({ players: this.state.players.map(p => (p.id === this.state.me ? { ...p, challengeUsed: used } : p)) })
+    setUsed(true)
+    this.say(`🔒 You challenge this ${this.name(target)} on ${SLOTS[slot]}. Encrypting and asking... the verdict comes in a few seconds, for your eyes only.`, 'private')
+    void (async () => {
+      try {
+        const pre = this.ready?.target === target ? this.ready.ready : undefined
+        this.ready = null
+        const t0 = Date.now()
+        const r = await this.player.challenge(this.id, target, slot, pre)
+        console.info(`[chain] challenge verdict in ${((Date.now() - t0) / 1000).toFixed(1)} s`)
+        this.tx(`Challenge (round ${round})`, r.hash)
+        if (!r.valid) { this.say('That challenge did not go through (you had none left).', 'private'); return }
+        const marks = { ...this.state.players[this.state.me].marks, [target]: r.match ? 'match' as const : 'mismatch' as const }
+        this.commit({
+          players: this.state.players.map(p => (p.id === this.state.me ? { ...p, marks } : p)),
+          challenges: [...this.state.challenges, { round, by: this.state.me, target, slot, claim: -1, match: r.match }],
+        })
+        this.emit('marks')
+        this.say(`Your challenge: ${HEROES[face].name}'s ${SLOTS[slot]} → ${r.match ? 'MATCH ✓' : 'MISMATCH ✗'} (only you know).`, 'private')
+        if (!this.state.modal && this.state.phase === 'play') this.commit({ modal: { kind: 'result', target, slot, claim: -1, match: r.match, face } })
+        this.sealIfDone()
+      } catch (e) {
+        console.error('[chain] challenge', e)
+        setUsed(false)
+        this.setChain({ error: `Your challenge didn't go through: ${errText(e)}` })
+      }
+    })()
   }
   answerChallenge() {}
   /** station done and challenge queued (or already used): nothing left this round, so send it now */
   private sealIfDone() {
     const me = this.state.players[this.state.me]
     const station = this.queue.stations.some(v => v !== null)
-    if (this.canAct && station && (this.queue.challenge || me.challengeUsed)) setTimeout(() => { if (this.canAct && this.state.modal?.kind !== 'activity') void this.seal() }, 1200)
+    if (this.canAct && station && (me.challengeUsed || this.queue.copy !== null)) setTimeout(() => { if (this.canAct && this.state.modal?.kind !== 'activity') void this.seal() }, 1200)
   }
   canSealNow() { return this.canAct }
   sealNow() { if (this.canAct) void this.seal() }
