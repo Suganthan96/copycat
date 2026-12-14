@@ -5,8 +5,6 @@ import { sepolia } from 'viem/chains'
 import { ZamaSDK } from '@zama-fhe/sdk'
 import { createConfig } from '@zama-fhe/sdk/viem'
 import { sepolia as zamaSepolia } from '@zama-fhe/sdk/chains'
-import { web } from '@zama-fhe/sdk/web'
-import EncryptWorker from '@zama-fhe/sdk/encrypt.worker.js?worker'
 import { gameAbi, tokenAbi } from './abi'
 import { GAME_ADDRESS, RPC_URL, TOKEN_ADDRESS } from './config'
 
@@ -54,6 +52,10 @@ async function patient<T>(fn: () => Promise<T>, tries = 14): Promise<T> {
   }
 }
 
+type Relayers = NonNullable<Parameters<typeof createConfig>[0]['relayers']>
+/** how Zama encryption runs: `web()` with a worker in the browser (see webPlayer.ts), `node()` for the bots */
+export type ZamaRelayer = Relayers[keyof Relayers]
+
 export class Player {
   readonly account
   private wallet
@@ -61,14 +63,14 @@ export class Player {
   private queue: Promise<unknown> = Promise.resolve()
   private warm: Promise<unknown> | null = null
 
-  constructor(key: Hex) {
+  constructor(key: Hex, relayer: ZamaRelayer) {
     this.account = privateKeyToAccount(key)
     this.wallet = createWalletClient({ account: this.account, chain: sepolia, transport: transport() })
     this.sdk = new ZamaSDK(createConfig({
       chains: [zamaSepolia],
       publicClient,
       walletClient: this.wallet,
-      relayers: { [zamaSepolia.id]: web({ offloadWorker: () => new EncryptWorker() }) },
+      relayers: { [zamaSepolia.id]: relayer },
     }))
   }
   get address(): Address { return this.account.address }

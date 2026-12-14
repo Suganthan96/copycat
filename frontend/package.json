@@ -8,7 +8,8 @@
     "server": "tsx server/server.ts",
     "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
     "start": "npm run build && tsx server/server.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "bots": "tsx server/bots.ts"
   },
   "dependencies": {
     "@rainbow-me/rainbowkit": "^2.2.11",

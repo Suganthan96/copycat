@@ -207,6 +207,19 @@ Optional settings go in `frontend/.env.local`, which git ignores:
 cloudflared tunnel --url http://localhost:5173    # prints an https://….trycloudflare.com link
 ```
 
+### Play alone against 3 onchain bots
+`frontend/server/bots.ts` seats three bot players in your room. Each one is a real player: its own game wallet, its own seat, its own encrypted round bundle and sealed ballot, through the same code the browser uses (Zama's Node SDK does the encryption). Bots see only what any player sees, so nobody knows who the Copycat is until the end.
+
+```bash
+# 1. in the browser: create a room, note its 4-letter ID
+# 2. in frontend/:
+npm run bots -- ABCD
+```
+- The script asks for a **passphrase**, hidden as you type. The same passphrase always gives the same three bot wallets, and their keys are never saved anywhere.
+- The first time, it prints the three bot addresses. Send each about **0.02 Sepolia ETH**, and it continues by itself.
+- The bots join, and when you press start in the browser, they play: they walk around, use stations, challenge, copy if one of them is the Copycat, and vote.
+- They use the relay at `ws://localhost:8787/ws` (from `npm run dev`). For a hosted relay, set `RELAY_URL=wss://…/ws`.
+
 ### Deploying
 - **Site:** Vercel, with the project root set to `frontend/`. Add `VITE_WALLETCONNECT_PROJECT_ID` and `VITE_RELAY_URL` in the Vercel environment settings.
 - **Relay:** Render, then *New → Blueprint* and pick this repo (`render.yaml`). The free plan sleeps when idle, and the first game wakes it in about 30 to 50 seconds.

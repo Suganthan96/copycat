@@ -60,7 +60,7 @@ export type Modal =
   | { kind: 'activity'; station: StationKind; result: ActivityResult | null }   // the mini-game
 
 /** how an activity went: hit, or why it missed */
-export interface ActivityResult { hit: boolean; wrong: boolean; late: boolean; regained: boolean; sealed?: boolean }   // sealed: onchain, shown when the round resolves
+export interface ActivityResult { hit: boolean; wrong: boolean; late: boolean; regained: boolean; sealed?: boolean; guess?: boolean }   // sealed: onchain, others see it when the round resolves; guess: you can't know (an unknown trait)
 export interface ActivityEvent { round: number; by: number; station: StationKind; choice: number; hit: boolean }
 
 export interface LogLine { id: number; round: number; text: string; tone: 'info' | 'alert' | 'private' }
@@ -152,6 +152,9 @@ export interface MatchLike {
   answerChallenge(claim: number): void
   closeModal(): void
   seatsReady(seats: number[]): void
+  /** online: end your turn now, so the round (and your results) can open sooner */
+  sealNow?(): void
+  canSealNow?(): boolean
   pickVote(choice: number | null): void
   castVote(): void
   afterTally(): void

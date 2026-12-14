@@ -52,6 +52,8 @@ export class ChainMatch implements MatchLike {
   private room: RoomView
   private resolved: number
   private voteSeen = 0                       // rounds whose vote we've shown
+  private gatheredFor = 0                    // meeting round whose players are already seated at the well
+  private gatheredAt = 0
   private epoch: number
   private clock = 0                          // chain time - local time
   private queue = emptyQueue()
@@ -62,7 +64,7 @@ export class ChainMatch implements MatchLike {
   private stuckSince = 0
   private ballot: 'none' | 'sending' | 'sent' = 'none'
   private logId = 0
-  private timers: number[] = []
+  private timers: ReturnType<typeof setInterval>[] = []
   private loopRunning = false
   private pollOk = true
 
@@ -166,7 +168,7 @@ export class ChainMatch implements MatchLike {
     }
     this.relay.onRefused = epoch => { if (epoch === this.epoch) this.setChain({ error: 'Another player is already moving your avatar on the movement server. The onchain game is not affected.' }) }
     this.claim()
-    this.timers.push(window.setInterval(() => this.tick(), 500))
+    this.timers.push(setInterval(() => this.tick(), 500))
     void this.loop()
   }
 
@@ -201,7 +203,7 @@ export class ChainMatch implements MatchLike {
       if (this.state.phase === 'meeting') await this.showTally(r, resolved)
       this.voteSeen = resolved
     }
-    if (r.phase === Phase.Playing && (this.state.phase === 'meeting' || this.state.round !== r.round) && this.state.phase !== 'intro') this.startRound(r)
+    if (r.phase === Phase.Playing && (this.state.phase === 'meeting' || this.state.round !== r.round) && this.state.phase !== 'intro' && this.gatheredFor !== r.round) this.startRound(r)
     if ((r.phase === Phase.Voting || r.phase === Phase.Tallying) && this.state.phase !== 'meeting') this.startMeeting(r)
     if (r.phase === Phase.Voting && this.state.phase === 'meeting' && !this.state.modal) this.openMeeting()
     this.updateStatus(r)
@@ -240,6 +242,19 @@ export class ChainMatch implements MatchLike {
     const timeLeft = Math.max(0, Math.ceil(left))
     if (timeLeft !== this.state.timeLeft) this.commit({ timeLeft })
     if (r.phase === Phase.Playing && r.step === 0 && timeLeft === 0 && this.resolved === resolvedOf(r) && !r.acted[this.seat] && this.now() < deadline - 3) void this.seal()
+    // a meeting round is over (time's up, or everyone sealed): stop and gather at the well while the round opens
+    if ((r.round === 3 || r.round === 6) && r.phase === Phase.Playing && this.state.phase === 'play' && this.gatheredFor !== r.round &&
+        this.resolved === resolvedOf(r) && (timeLeft === 0 || r.acted.every(Boolean) || r.step > 0)) this.gather(r)
+  }
+
+  private gather(r: RoomView) {
+    this.gatheredFor = r.round
+    this.gatheredAt = Date.now()
+    this.ballot = r.voted[this.seat] ? 'sent' : 'none'
+    if (this.state.modal?.kind === 'activity' || this.state.modal?.kind === 'ask') this.commit({ modal: null })
+    this.commit({ phase: 'meeting', pos: MEETING_SEATS, reach: null, station: null })
+    this.say(`Time's up! The lantern bell rings: everyone to the well for the town meeting.`, 'alert')
+    this.emit('meeting')
   }
   private sealAt(r: RoomView) { return Number(r.deadline) - Math.min(SEAL_SECONDS, r.roundSeconds / 2) }
 
@@ -376,11 +391,13 @@ export class ChainMatch implements MatchLike {
     this.commit({ phase: 'meeting', round: r.round })
     this.say(`Round ${r.round} is over. The lantern bell rings: town meeting at the well!`, 'alert')
     this.emit('meeting')
-    window.setTimeout(() => this.openMeeting(), 2000)        // in case the map isn't there to seat everyone
+    setTimeout(() => this.openMeeting(), 2000)        // in case the map isn't there to seat everyone
   }
   private openMeeting() {
     const r = this.room
     if (this.state.phase !== 'meeting' || r.phase !== Phase.Voting || this.state.modal || this.ballot === 'sending') return
+    const wait = this.gatheredAt + 4000 - Date.now()
+    if (wait > 0) { setTimeout(() => this.openMeeting(), wait); return }
     if (r.voted[this.seat] || this.ballot === 'sent') this.commit({ modal: { kind: 'wait', text: this.chain.status } })
     else this.commit({ modal: { kind: 'meeting', seats: [0, 1, 2, 3], choice: undefined } })
   }
@@ -466,9 +483,13 @@ export class ChainMatch implements MatchLike {
     this.queue.stations[k] = choice
     this.queue.timed[k] = timed
     this.setChain({ stations: [...this.queue.stations] })
-    this.say(`${ACTIVITIES[m.station].name}: answer queued${timed ? '' : ' (bad timing)'}. It's sealed with your round.`, 'private')
+    // you know your own trait, so you know your result now; everyone else sees it when the round opens
+    const known = this.state.players[this.state.me].known[k]
+    const guess = known === null, wrong = !guess && choice !== known, hit = !guess && !wrong && timed
+    const verdict = guess ? 'a guess (HIT if it is right)' : hit ? 'HIT ✓' : wrong ? 'MISS ✗ (wrong answer)' : 'MISS ✗ (bad timing)'
+    this.say(`${ACTIVITIES[m.station].name}: ${verdict}. The others see it when the round opens.`, 'private')
     this.commit({
-      modal: { ...m, result: { hit: false, wrong: false, late: !timed, regained: false, sealed: true } },
+      modal: { ...m, result: { hit, wrong, late: !timed, regained: false, sealed: true, guess } },
       players: this.state.players.map(p => (p.id === this.state.me ? { ...p, done: [...p.done, m.station] } : p)),
     })
   }
@@ -501,14 +522,24 @@ export class ChainMatch implements MatchLike {
     if (this.canAct) {
       this.queue.challenge = { target: m.target, slot }
       this.setChain({ challenge: this.queue.challenge })
-      this.say(`You will challenge this ${this.name(m.target)} on ${SLOTS[slot]} when the round ends.`, 'private')
+      this.say(`You will challenge this ${this.name(m.target)} on ${SLOTS[slot]}. Your turn ends when you're done, and the verdict comes as soon as the round opens.`, 'private')
     }
     this.commit({ modal: null })
+    this.sealIfDone()
   }
   answerChallenge() {}
+  /** station done and challenge queued (or already used): nothing left this round, so send it now */
+  private sealIfDone() {
+    const me = this.state.players[this.state.me]
+    const station = this.queue.stations.some(v => v !== null)
+    if (this.canAct && station && (this.queue.challenge || me.challengeUsed)) setTimeout(() => { if (this.canAct && this.state.modal?.kind !== 'activity') void this.seal() }, 1200)
+  }
+  canSealNow() { return this.canAct }
+  sealNow() { if (this.canAct) void this.seal() }
   closeModal() {
     const k = this.state.modal?.kind
     if (k === 'ask' || k === 'result' || k === 'activity') this.commit({ modal: null })
+    if (k === 'activity') this.sealIfDone()
     if (k === 'result') this.openMeeting()
   }
   setBluff(slot: number, value: number) {

@@ -160,6 +160,11 @@ function ActionBar({ st, match }: { st: MatchState; match: MatchLike }) {
         <button className={btnMain} disabled={!match.canChallenge(st.me, t)} onClick={() => match.askChallenge()}>
           CHALLENGE (C)
         </button>
+        {match.sealNow && match.canSealNow?.() && (
+          <button className={btnMain} onClick={() => match.sealNow!()} title="Send your round now, so it opens sooner">
+            END TURN
+          </button>
+        )}
         <span className="text-cream/45">WASD to move</span>
       </div>
     </div>
@@ -397,8 +402,11 @@ function ActivityGame({ st, match, station }: { st: MatchState; match: MatchLike
       <Title>{info.name.toUpperCase()}</Title>
       {result?.sealed ? (
         <div className="py-4 text-center">
-          <div className="font-pixel text-xl text-cipher">🔒 QUEUED</div>
-          <p className="mt-3 text-cream/80">{result.late ? 'Your timing was off, so this will be a MISS.' : 'Good timing.'} Everyone sees HIT or MISS over your head when the round is resolved.</p>
+          <div className={`font-pixel text-2xl ${result.guess ? 'text-cipher' : result.hit ? 'text-green-300' : 'text-red-400'}`}>{result.guess ? 'GUESSED' : result.hit ? 'HIT!' : 'MISS'}</div>
+          <p className="mt-3 text-cream/80">
+            {result.guess ? "You don't know this trait, so it's a HIT only if your guess is right." : result.hit ? 'Right answer, good timing.' : result.wrong ? 'Wrong answer.' : 'Right answer, bad timing.'}
+            {' '}The others see HIT or MISS over your head when the round opens.
+          </p>
         </div>
       ) : result ? (
         <div className="py-4 text-center">

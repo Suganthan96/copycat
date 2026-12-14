@@ -5,7 +5,7 @@ import { relayMessage, type ClientMsg, type ServerMsg } from './protocol'
 /** VITE_RELAY_URL (e.g. wss://copycat-relay.onrender.com/ws) when the site is hosted without the relay (Vercel);
  *  otherwise the relay is on this same host (npm run dev, npm start, a tunnel) */
 export function relayUrl() {
-  const set = (import.meta.env.VITE_RELAY_URL as string | undefined)?.trim()
+  const set = ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_RELAY_URL)?.trim()
   return set || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
 }
 
@@ -21,10 +21,10 @@ export class Relay {
   private retry = 0
   private last: { epoch: number; avatar: number; x: number; y: number } | null = null
 
-  constructor(private player: Player, private room: string, private name: string) { this.open() }
+  constructor(private player: Player, private room: string, private name: string, private url = relayUrl()) { this.open() }
 
   private open() {
-    const ws = new WebSocket(relayUrl())
+    const ws = new WebSocket(this.url)
     this.ws = ws
     ws.onopen = async () => {
       const at = Date.now()

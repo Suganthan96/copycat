@@ -1,4 +1,5 @@
 // The online page's state: wallet -> game wallet -> room -> match.
+import { browserPlayer } from './webPlayer'
 import type { Address } from 'viem'
 import { Relay } from '../net/relay'
 import { ChainMatch } from './ChainMatch'
@@ -76,7 +77,7 @@ export class Lobby {
     })
   }
   private usePlayer(key: `0x${string}`) {
-    this.player = new Player(key)
+    this.player = browserPlayer(key)
     this.set({ game: this.player.address, ready: 'loading' })
     void this.refreshBalance()
     this.prepare()

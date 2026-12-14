@@ -20,13 +20,14 @@ import { MAX_PLAYERS, relayMessage, type ClientMsg, type ServerMsg } from '../sr
 
 const PORT = Number(process.env.PORT ?? 8787)
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
-const MOVE_GAP_MS = 80            // fastest accepted step rate
+const MOVE_GAP_MS = 80            // fastest average step rate...
+const MOVE_BURST = 4              // ...but steps that arrive bunched up (a busy machine, a slow network) still count
 const client = createPublicClient({ chain: sepolia, transport: httpTransport(process.env.RPC_URL ?? RPC_URL, { retryCount: 4 }) })
 const contract = { address: (process.env.GAME_ADDRESS ?? GAME_ADDRESS) as Address, abi: gameAbi } as const
 const map = generateVillage()     // same seed as the browser, so walls match exactly
 
 interface Spot { owner: Member; x: number; y: number }
-interface Member { ws: WebSocket; room: Room; address: string; name: string; lastMove: number }
+interface Member { ws: WebSocket; room: Room; address: string; name: string; lastMove: number; credit: number }
 interface Room {
   id: string
   members: Map<string, Member>              // by address
@@ -63,7 +64,7 @@ async function hello(ws: WebSocket, msg: Extract<ClientMsg, { t: 'hello' }>) {
   const room: Room = rooms.get(msg.room) ?? { id: msg.room, members: new Map(), names: new Map(), epochs: new Map() }
   rooms.set(msg.room, room)
   const old = room.members.get(address)              // a reload: the new tab takes over, and keeps its avatars
-  const me: Member = { ws, room, address, name: cleanName(msg.name), lastMove: 0 }
+  const me: Member = { ws, room, address, name: cleanName(msg.name), lastMove: 0, credit: MOVE_BURST }
   if (old) {
     memberOf.delete(old.ws)
     room.epochs.forEach(e => e.forEach((s: Spot) => { if (s.owner.address === address) s.owner = me }))
@@ -83,7 +84,7 @@ function claim(me: Member, msg: Extract<ClientMsg, { t: 'claim' }>) {
   const there = spots.get(avatar)
   const other = [...spots].some(([a, s]) => a !== avatar && s.owner.address === me.address)
   if ((there && there.owner.address !== me.address) || other) return send(me.ws, { t: 'refused', epoch })
-  if (there) { there.owner = me } else spots.set(avatar, { owner: me, x, y })
+  if (there) { there.owner = me; there.x = x; there.y = y } else spots.set(avatar, { owner: me, x, y })
   for (const [id, s] of spots) send(me.ws, { t: 'pos', epoch, id, x: s.x, y: s.y })
   if (!there) me.room.members.forEach(m => { if (m !== me) send(m.ws, { t: 'pos', epoch, id: avatar, x, y }) })
 }
@@ -93,9 +94,13 @@ function move(me: Member, msg: Extract<ClientMsg, { t: 'move' }>) {
   const mine = spots && [...spots].find(([, s]) => s.owner === me)
   if (!spots || !mine) return
   const [id, s] = mine, now = Date.now()
-  const ok = walkable(msg.x, msg.y) && Math.abs(msg.x - s.x) <= 1 && Math.abs(msg.y - s.y) <= 1 && now - me.lastMove >= MOVE_GAP_MS
+  // a step budget instead of a fixed gap: one step per 80 ms on average, with a few saved up
+  me.credit = Math.min(MOVE_BURST, me.credit + (now - me.lastMove) / MOVE_GAP_MS)
+  me.lastMove = now
+  const ok = walkable(msg.x, msg.y) && Math.abs(msg.x - s.x) <= 1 && Math.abs(msg.y - s.y) <= 1 && me.credit >= 1
   if (!ok) return send(me.ws, { t: 'pos', epoch: msg.epoch, id, x: s.x, y: s.y })       // put them back
-  s.x = msg.x; s.y = msg.y; me.lastMove = now
+  me.credit -= 1
+  s.x = msg.x; s.y = msg.y
   me.room.members.forEach(m => { if (m !== me) send(m.ws, { t: 'pos', epoch: msg.epoch, id, x: s.x, y: s.y }) })
 }
 
