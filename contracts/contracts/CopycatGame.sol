@@ -15,8 +15,10 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///    never be tied to an avatar by anyone except its owner and the game server, which routes moves. The
 ///    server can't read faces, roles or traits. It does see which wallet a public station result belongs to.
 ///    A player colluding with the server could combine faces with the mapping and find the copier.
-///  - Every seat sends exactly one encrypted bundle per round (`submitRound`), whatever its role. Copy,
-///    challenge and station actions all ride in it, so no transaction reveals what its sender did.
+///  - Every seat sends exactly one encrypted bundle per round (`submitRound`), whatever its role. Copy and
+///    station actions ride in it, so that transaction doesn't reveal what its sender did. A challenge is its
+///    own transaction (`challenge`) so the verdict comes at once: the chain sees that someone challenged,
+///    not whom or which trait.
 ///  - Public results are per avatar (station HIT/MISS) or per face (which face was copied, which face glitched).
 ///  - Votes target avatars; tallies are published only after every ballot is in.
 ///  - At the end, roles and the seat/avatar mapping are publicly decrypted and verified with KMS proofs.
@@ -26,7 +28,8 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///    Copycat still free after round 6 = Copycat wins. Ties / fewer than 2 votes = nobody out.
 ///  - Copy: Copycat only. Takes the target avatar's face and learns ONE random trait of it.
 ///  - Challenge: once (a station HIT gives it back). Asks the target avatar for one trait; only the
-///    challenger learns MATCH / MISMATCH. Crew always answer truthfully; the Copycat answers with its bluffs.
+///    challenger learns MATCH / MISMATCH, right away (`challenge`). Crew always answer truthfully; the
+///    Copycat answers with the trait it knows, or else the bluff from its last bundle (a random one before).
 ///  - Stations: archery / cauldron / bell test trait slot 0 / 1 / 2 of the face you wear. HIT = right answer
 ///    and good timing. Shown publicly over the avatar. One station per round, and never the one you used
 ///    last; a copy wipes that memory with the rest of the evidence (or it would give look-alikes away).
@@ -135,6 +138,8 @@ contract CopycatGame is ZamaEthereumConfig {
     event PlayerLeft(uint256 indexed roomId, address indexed player);
     event GameStarted(uint256 indexed roomId, uint64 deadline);
     event RoundSubmitted(uint256 indexed roomId, uint8 round, uint8 seat);
+    /// an instant challenge: `valid` and `result` (MATCH) are readable by the challenger only
+    event Challenged(uint256 indexed roomId, uint8 round, uint8 seat, bytes32 valid, bytes32 result);
     event RoundStep(uint256 indexed roomId, uint8 round, uint8 step);
     /// handles to publicly decrypt: the copied face, the glitching face, and station results by avatar
     event RoundEnded(uint256 indexed roomId, uint8 round, bytes32 copiedFace, bytes32 glitchFace, bytes32[12] stations);
@@ -313,6 +318,9 @@ contract CopycatGame is ZamaEthereumConfig {
                 h.known[s][k] = v;
             }
 
+            // the Copycat's answers before its first bundle: random guesses (Crew answers are never used)
+            for (uint8 k = 0; k < SLOTS; k++) h.bluff[s][k] = _keep(FHE.randEuint8(8));
+
             FHE.allowThis(yes);
             FHE.allow(yes, p);
             h.canChallenge[s] = yes;
@@ -363,6 +371,62 @@ contract CopycatGame is ZamaEthereumConfig {
         }
         r.acted[s] = true;
         emit RoundSubmitted(roomId, r.round, s);
+    }
+
+    /// @notice challenge an avatar now and learn MATCH / MISMATCH straight away (decrypt `result` from the
+    ///         Challenged event; only you can). The target and the slot are encrypted: the chain shows that
+    ///         you challenged, not whom or what. Uses your challenge (a station HIT gives it back).
+    function challenge(uint256 roomId, externalEuint8 targetIn, externalEuint8 slotIn, bytes calldata inputProof) external {
+        Room storage r = _room(roomId);
+        _expect(r, Phase.Playing);
+        if (r.step != 0) revert Resolving();
+        uint8 s = _seatOf(r, msg.sender);
+        if (s == NONE) revert NotSeated();
+        Hidden storage h = _hidden[roomId];
+        address p = r.players[s];
+        euint8 target = FHE.fromExternal(targetIn, inputProof);
+        euint8 slot = FHE.fromExternal(slotIn, inputProof);
+
+        ebool valid = FHE.and(h.canChallenge[s], FHE.and(FHE.lt(target, SEATS), FHE.ne(target, h.av[s])));
+        ebool[3] memory slotIs;
+        for (uint8 k = 0; k < SLOTS; k++) slotIs[k] = FHE.eq(slot, k);
+
+        // the seat behind the target avatar: the face it wears, its role, what it knows and its bluff for that slot
+        euint8 unknown = FHE.asEuint8(UNKNOWN);
+        euint8 tLook = FHE.asEuint8(0);
+        ebool tCopycat = FHE.asEbool(false);
+        euint8 tKnown = unknown;
+        euint8 tBluff = unknown;
+        for (uint8 q = 0; q < SEATS; q++) {
+            ebool isT = FHE.eq(h.av[q], target);
+            euint8 kq = h.known[q][0];
+            euint8 bq = h.bluff[q][0];
+            for (uint8 k = 1; k < SLOTS; k++) {
+                kq = FHE.select(slotIs[k], h.known[q][k], kq);
+                bq = FHE.select(slotIs[k], h.bluff[q][k], bq);
+            }
+            tLook = FHE.select(isT, h.look[q], tLook);
+            tCopycat = FHE.or(tCopycat, FHE.and(isT, h.isCopycat[q]));
+            tKnown = FHE.select(isT, kq, tKnown);
+            tBluff = FHE.select(isT, bq, tBluff);
+        }
+        // the face's real trait for that slot
+        euint8 trait = _traitOfFace(h, tLook, 0);
+        for (uint8 k = 1; k < SLOTS; k++) trait = FHE.select(slotIs[k], _traitOfFace(h, tLook, k), trait);
+        // Crew tell the truth; the Copycat says what it knows, or bluffs
+        euint8 answer = FHE.select(FHE.lt(tKnown, UNKNOWN), tKnown, tBluff);
+        ebool result = FHE.and(valid, FHE.or(FHE.not(tCopycat), FHE.eq(answer, trait)));
+
+        // the challenge is spent (a HIT at a station gives it back when the round resolves)
+        ebool can = FHE.and(h.canChallenge[s], FHE.not(valid));
+        FHE.allowThis(can);
+        FHE.allow(can, p);
+        h.canChallenge[s] = can;
+        FHE.allowThis(valid);
+        FHE.allow(valid, p);
+        FHE.allowThis(result);
+        FHE.allow(result, p);
+        emit Challenged(roomId, r.round, s, FHE.toBytes32(valid), FHE.toBytes32(result));
     }
 
     /// @notice resolve the round, one step per call (keeps each transaction under the FHE compute limit).

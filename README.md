@@ -8,7 +8,7 @@
 |---|---|
 | Network | Sepolia testnet |
 | Players | 4: three Crew and one secret Copycat |
-| Game contract | [`0x8223847C3AF2599394434b7340DbD8E886B56cb5`](https://sepolia.etherscan.io/address/0x8223847C3AF2599394434b7340DbD8E886B56cb5) |
+| Game contract | [`0x36f4FA56113CDE05F4177630Fd2b1B9E43836F76`](https://sepolia.etherscan.io/address/0x36f4FA56113CDE05F4177630Fd2b1B9E43836F76) |
 | Chip token (ERC-7984) | [`0xf83c0Bc1e01B825BB087706cb3c6b43ed069A0EA`](https://sepolia.etherscan.io/address/0xf83c0Bc1e01B825BB087706cb3c6b43ed069A0EA) |
 | Full rules | [GAMEDESIGN.md](./GAMEDESIGN.md) |
 
@@ -34,9 +34,9 @@ Four villagers walk around a pixel-art village. Each wears a face (Mage, Knight,
 | Action | Who | Key | What happens |
 |---|---|---|---|
 | Move | Everyone | WASD | Walk the village |
-| Challenge | Everyone, once | C | Next to someone, ask them one trait. Only you see MATCH or MISMATCH |
+| Challenge | Everyone, once | C | Next to someone, ask them one trait. Checked onchain right away: in a few seconds only you see MATCH or MISMATCH |
 | Station | Everyone | F | Archery (Rune), cauldron (Colour) or bell (Number). HIT or MISS shows over your head for everyone. One station per round, never the same one twice in a row. A HIT wins your challenge back |
-| Copy | Copycat only | E | Take someone's face and learn one of its traits. The lanterns go out and everyone is scattered |
+| Copy | Copycat only | E | Take someone's face and learn one of its traits. The lanterns go out at the end of the round and everyone is scattered. Not in rounds 3 and 6, so faces never change at a meeting |
 | Glitch | Automatic | | At the end of each round, the Copycat's face flickers half the time |
 | Vote | Everyone | | Meetings after rounds 3 and 6. Ballots stay sealed until all are in |
 
@@ -63,7 +63,7 @@ A tie, or fewer than 2 votes, sends nobody away. Tactics for both sides are in [
 |---|---|
 | **Encrypted types** (`euint8`, `ebool`, `euint64`) | Roles, which wallet controls which avatar, each face's traits, the Copycat's known traits, challenge results, ballots, tallies, stakes |
 | **Encrypted randomness** (`FHE.randEuint8`, `FHE.randEbool`) | Picks the Copycat, deals the faces and traits, shuffles avatars after a copy, learns a random trait on copy, rolls the glitch |
-| **Encrypted inputs** (`externalEuint8` / `externalEbool` with a proof) | Every player sends **one encrypted bundle per round**, whatever they did. Copy target, challenge target and trait, bluffs and station answers all ride in it, so no transaction shows what its sender did |
+| **Encrypted inputs** (`externalEuint8` / `externalEbool` with a proof) | Every player sends **one encrypted bundle per round**, whatever they did: copy target, bluffs and station answers ride in it. A challenge is its own transaction so the verdict comes at once; its target and trait are encrypted, so the chain shows only *that* you challenged |
 | **Operations on encrypted data** (`FHE.eq`, `ne`, `lt`, `select`, `and`, `or`, `not`, `add`, `rem`) | Checks station answers, compares challenge answers, applies copies, enforces the station rules, adds up votes, all without decrypting |
 | **Access control** (`FHE.allow`, `allowThis`, `allowTransient`) | Each player can decrypt only their own role and traits, and only the challenger can decrypt a challenge result |
 | **User decryption** (EIP-712 signature through the Zama SDK) | "Decrypt my role" and private challenge results, signed by the game wallet |
@@ -80,14 +80,15 @@ Contract: `contracts/contracts/CopycatGame.sol`
 | 2. Starting | The "everyone paid" answers are publicly decrypted, and the contract checks the KMS proof before dealing | `startGame` |
 | 3. The deal | Encrypted randomness picks the Copycat and every face's traits | `startGame` |
 | 4. Who's who | Which wallet controls which character is an encrypted shuffle, reshuffled after each copy | `_swapWithRandom` |
-| 5. Each round | Every player sends one encrypted bundle: copy target, challenge, bluffs and station answers | `submitRound` |
-| 6. Stations and challenges | Answers are compared while encrypted. The station rule (one per round, not twice in a row) is enforced on encrypted data | `_resolveSeat` |
-| 7. Copy | The copy is applied on encrypted data, and the Copycat learns one random trait, without anyone seeing which | `_finishRound` |
-| 8. Glitch | An encrypted coin flip decides whether the Copycat flickers | `_finishRound` |
-| 9. Public results | Only HIT/MISS, the copied face and the glitched face are made publicly decryptable | `_finishRound` |
-| 10. Votes | Encrypted ballots are added up while encrypted, and totals open when every ballot is in, checked with a proof | `vote`, `closeVote`, `resolveVote` |
-| 11. The end | Every role and the full character mapping are publicly decrypted, with a proof the contract checks | `resolveVote`, `settle` |
-| 12. Payout | Winners are paid in the confidential token, with encrypted amounts | `_pay` |
+| 5. Each round | Every player sends one encrypted bundle: copy target, bluffs and station answers | `submitRound` |
+| 6. Challenges | The moment you challenge: the target's answer (truth for Crew; known trait or bluff for the Copycat) is compared with the face's real trait, on encrypted data. Only you can open the verdict | `challenge` |
+| 7. Stations | Answers are compared while encrypted. The station rule (one per round, not twice in a row) is enforced on encrypted data | `_resolveSeat` |
+| 8. Copy | The copy is applied on encrypted data, and the Copycat learns one random trait, without anyone seeing which | `_finishRound` |
+| 9. Glitch | An encrypted coin flip decides whether the Copycat flickers | `_finishRound` |
+| 10. Public results | Only HIT/MISS, the copied face and the glitched face are made publicly decryptable | `_finishRound` |
+| 11. Votes | Encrypted ballots are added up while encrypted, and totals open when every ballot is in, checked with a proof | `vote`, `closeVote`, `resolveVote` |
+| 12. The end | Every role and the full character mapping are publicly decrypted, with a proof the contract checks | `resolveVote`, `settle` |
+| 13. Payout | Winners are paid in the confidential token, with encrypted amounts | `_pay` |
 
 **Who can decrypt what:** `FHE.allow` gives each player access to only their own role and traits, and gives only the challenger the result of a challenge.
 

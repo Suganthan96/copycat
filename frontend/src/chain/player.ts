@@ -38,16 +38,17 @@ export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 export function errText(e: unknown) {
   const x = e as { shortMessage?: string; message?: string; code?: number }
   if (x.code === 4001) return 'You declined that in your wallet.'
+  if (/exceeds the balance|insufficient funds/i.test(`${x.shortMessage ?? ''} ${x.message ?? ''}`)) return 'Your game wallet is out of Sepolia ETH. Send it a little (0.02 is plenty) from your main wallet, then it carries on.'
   const revert = /reverted with the following reason:\s*(.+)|Error: (\w+)\(/.exec(x.message ?? '')
   return (revert?.[2] ?? revert?.[1] ?? x.shortMessage ?? x.message ?? String(e)).slice(0, 220)
 }
 /** the gateway needs a few seconds to see a new block, so fresh handles are refused at first */
-async function patient<T>(fn: () => Promise<T>, tries = 14): Promise<T> {
+async function patient<T>(fn: () => Promise<T>, tries = 14, quick = false): Promise<T> {
   for (let i = 1; ; i++) {
     try { return await fn() } catch (e) {
       if (i >= tries) throw e
       console.info('[zama] retrying:', errText(e))
-      await sleep(Math.min(1500 + i * 600, 6000))
+      await sleep(quick ? 700 : Math.min(1500 + i * 600, 6000))
     }
   }
 }
@@ -95,8 +96,8 @@ export class Player {
     const maxPriorityFeePerGas = 100_000_000n
     return { maxPriorityFeePerGas, maxFeePerGas: base * 2n + maxPriorityFeePerGas }
   }
-  private async mined(hash: Hex) {
-    const r = await publicClient.waitForTransactionReceipt({ hash, timeout: 180_000 })
+  private async mined(hash: Hex, pollingInterval?: number) {
+    const r = await publicClient.waitForTransactionReceipt({ hash, timeout: 180_000, pollingInterval })
     if (r.status !== 'success') throw new Error('The transaction was rejected by the contract.')
     return r
   }
@@ -146,6 +147,27 @@ export class Player {
       copyTarget: v[0], challengeTarget: v[1], challengeSlot: v[2],
       bluff: [v[3], v[4], v[5]], station: [v[6], v[7], v[8]], timed: [v[9], v[10], v[11]],
     }, proof])
+  }
+  /** encrypt a challenge on `target` for all three traits at once, so it's ready before the trait is picked */
+  prepareChallenge(target: number) { return this.encrypt([u8(target), u8(0), u8(1), u8(2)]) }
+  /** challenge an avatar right now; only this wallet can open the verdict. Built for speed: encrypted in
+   *  advance, no gas estimate, the block checked every second, the verdict asked for at once */
+  async challenge(id: bigint, target: number, slot: number, ready?: ReturnType<Player['prepareChallenge']>) {
+    const { values, proof } = await (ready ?? this.prepareChallenge(target))
+    const receipt = await this.enqueue(async () => {
+      const hash = await this.wallet.writeContract({ ...game, functionName: 'challenge', args: [id, values[0], values[1 + slot], proof], gas: 2_500_000n, ...(await this.fees()) })
+      return this.mined(hash, 1000)
+    })
+    let handles: [Hex, Hex] | null = null
+    for (const l of receipt.logs) {
+      try {
+        const ev = decodeEventLog({ abi: gameAbi, ...l })
+        if (ev.eventName === 'Challenged') handles = [ev.args.valid, ev.args.result]
+      } catch { /* another contract's log */ }
+    }
+    if (!handles) throw new Error('The challenge went through, but its result was not found.')
+    const [valid, match] = await this.openPrivate(handles, true)
+    return { valid: !!valid, match: !!match, hash: receipt.transactionHash }
   }
   async vote(id: bigint, choice: number) {
     const { values, proof } = await this.encrypt([u8(choice)])
@@ -197,10 +219,10 @@ export class Player {
   }
 
   /** decrypt handles only this player may read (signed by the game wallet, in this browser) */
-  private async openPrivate(handles: readonly Hex[]) {
+  private async openPrivate(handles: readonly Hex[], quick = false) {
     const real = [...new Set(handles.filter(h => h !== ZERO))]
     const out = real.length
-      ? await patient(() => this.sdk.decryption.decryptValues(real.map(encryptedValue => ({ encryptedValue, contractAddress: GAME_ADDRESS }))))
+      ? await patient(() => this.sdk.decryption.decryptValues(real.map(encryptedValue => ({ encryptedValue, contractAddress: GAME_ADDRESS }))), quick ? 40 : 14, quick)
       : {}
     return handles.map(h => (h === ZERO ? undefined : (out as Record<Hex, unknown>)[h]))
   }

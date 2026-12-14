@@ -472,6 +472,85 @@ describe("CopycatGame", function () {
     });
   });
 
+  // ---------------------------------------------------------------- instant challenges
+  describe("instant challenges", function () {
+    /** challenge now; returns what only the challenger can decrypt from the Challenged event */
+    async function instant(id: bigint, seat: number, target: number, slot: number) {
+      // like the site: encrypted for all three traits in advance, then the picked one is sent
+      const enc = await fhevm.createEncryptedInput(gameAddr, P[seat].address).add8(target).add8(0).add8(1).add8(2).encrypt();
+      const receipt = await track("challenge", game.connect(P[seat]).challenge(id, enc.handles[0], enc.handles[1 + slot], enc.inputProof));
+      const ev = receipt.logs.map(l => { try { return game.interface.parseLog(l) } catch { return null } }).find(e => e?.name === "Challenged")!;
+      expect(Number(ev.args.seat)).to.eq(seat);
+      return { valid: await ebool(ev.args.valid, P[seat]), match: await ebool(ev.args.result, P[seat]), handle: ev.args.result as string };
+    }
+
+    it("Crew match, a Copycat with a wrong bluff doesn't, only the challenger can read it, and it's spent", async function () {
+      const id = await newRoom();
+      await start(id);
+      const all = await everyone(id);
+      const cc = all.findIndex(m => m.isCopycat);
+      const crew = [0, 1, 2, 3].filter(s => s !== cc);
+      // one round so the Copycat's bundle sets its bluffs (8 never matches)
+      for (let s = 0; s < 4; s++) await submit(id, P[s], s === cc ? { bluff: [UNKNOWN, UNKNOWN, UNKNOWN] } : {});
+      await endRound(id);
+      const now = await everyone(id);
+
+      const a = await instant(id, crew[0], now[crew[1]].avatar, 1);
+      expect({ valid: a.valid, match: a.match }).to.deep.eq({ valid: true, match: true });
+      const b = await instant(id, crew[1], now[cc].avatar, 2);
+      expect({ valid: b.valid, match: b.match }).to.deep.eq({ valid: true, match: false });
+      // nobody else can read it
+      await expect(ebool(b.handle, P[crew[0]])).to.be.rejected;
+      await expect(ebool(b.handle, P[cc])).to.be.rejected;
+      await expect(ebool(b.handle, server)).to.be.rejected;
+      // spent: a second one doesn't go through, and neither does challenging yourself
+      const again = await instant(id, crew[0], now[crew[2]].avatar, 0);
+      expect(again.valid).to.eq(false);
+      const self = await instant(id, crew[2], now[crew[2]].avatar, 0);
+      expect(self.valid).to.eq(false);
+      expect((await mine(id, crew[0])).canChallenge).to.eq(false);
+      expect((await mine(id, crew[2])).canChallenge).to.eq(true);
+    });
+
+    it("a Copycat who copied answers the trait it learned truthfully, even with no bluff for it", async function () {
+      const id = await newRoom();
+      await start(id);
+      const b = await everyone(id);
+      const cc = b.findIndex(m => m.isCopycat);
+      const v = b.findIndex(m => !m.isCopycat);
+      for (let s = 0; s < 4; s++) await submit(id, P[s], s === cc ? { copyTarget: b[v].avatar, bluff: [UNKNOWN, UNKNOWN, UNKNOWN] } : {});
+      await endRound(id);
+      const a = await everyone(id);
+      const slot = a[cc].known.findIndex(k => k !== UNKNOWN);
+      const r = await instant(id, v, a[cc].avatar, slot);
+      expect({ valid: r.valid, match: r.match }).to.deep.eq({ valid: true, match: true });
+    });
+
+    it("works in round 1 (random bluffs) and a station HIT gives the challenge back", async function () {
+      const id = await newRoom();
+      await start(id);
+      const all = await everyone(id);
+      const s = all.findIndex(m => !m.isCopycat);
+      const other = all.findIndex((m, i) => i !== s && !m.isCopycat);
+      const cc = all.findIndex(m => m.isCopycat);
+      expect((await instant(id, s, all[cc].avatar, 0)).valid).to.eq(true);
+      for (let i = 0; i < 4; i++) await submit(id, P[i], i === s ? { station: [all[s].known[0], UNKNOWN, UNKNOWN], timed: [true, false, false] } : {});
+      await endRound(id);
+      const now = await everyone(id);
+      expect(now[s].canChallenge).to.eq(true);
+      expect(await instant(id, s, now[other].avatar, 2)).to.include({ valid: true, match: true });
+    });
+
+    it("only seated players, only while a round is open", async function () {
+      const id = await newRoom();
+      const enc = await fhevm.createEncryptedInput(gameAddr, P[0].address).add8(1).add8(0).encrypt();
+      await expect(game.connect(P[0]).challenge(id, enc.handles[0], enc.handles[1], enc.inputProof)).to.be.reverted;
+      await start(id);
+      const o = await fhevm.createEncryptedInput(gameAddr, outsider.address).add8(1).add8(0).encrypt();
+      await expect(game.connect(outsider).challenge(id, o.handles[0], o.handles[1], o.inputProof)).to.be.revertedWithCustomError(game, "NotSeated");
+    });
+  });
+
   // ---------------------------------------------------------------- stations
   describe("stations", function () {
     const at = (k: number, v: number): [number, number, number] => [0, 1, 2].map(i => (i === k ? v : UNKNOWN)) as [number, number, number];
