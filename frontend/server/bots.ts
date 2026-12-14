@@ -24,7 +24,7 @@ import { Relay } from '../src/net/relay'
 
 const NAMES = ['Ava (bot)', 'Kai (bot)', 'Milo (bot)']
 const MIN_BALANCE = parseEther('0.006')
-const STEP_MS = 260                     // walking pace (the relay accepts one step per 80 ms)
+const STEP_MS = 300                     // walking pace, a bit slower than a person holding a key (190 ms)
 const map = generateVillage()
 
 // ---------------------------------------------------------------- setup
@@ -146,6 +146,21 @@ class Bot {
   private votedRound = 0
   private tallySeen = ''
   private lastStep = 0
+  private restUntil = 0
+
+  /** an open tile around the village, not on top of anyone */
+  private wanderSpot(): Goal {
+    const st = this.st
+    for (let i = 0; i < 60; i++) {
+      const c = map.spawns[0], x = c.x + rand(-11, 11), y = c.y + rand(-9, 9)
+      if (!walkable(x, y)) continue
+      if (st.pos.some((p, k) => k !== st.me && Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) < 4)) continue
+      if (path(st.pos[st.me], (px, py) => px === x && py === y, new Set()).length > 25) continue
+      return { kind: 'wander', x, y }
+    }
+    const s = pick(map.spawns)
+    return { kind: 'wander', x: s.x, y: s.y }
+  }
 
   constructor(readonly name: string, readonly m: ChainMatch) {
     this.done = new Promise(r => { this.finish = r })
@@ -172,7 +187,7 @@ class Bot {
     // sealed: nothing more counts this round, so just stroll around the plaza
     if (st.net?.chain.sealed) {
       this.goals = this.goals.filter(g => g.kind === 'wander')
-      if (!this.goals.length) { const s = pick(map.spawns); this.goals.push({ kind: 'wander', x: s.x + rand(-5, 5), y: s.y + rand(-4, 4) }) }
+      if (!this.goals.length) this.goals.push(this.wanderSpot())
     }
     this.work()
   }
@@ -208,7 +223,7 @@ class Bot {
     if (me.isCopycat) {
       const copied = (st.net?.chain.copyLog.length ?? 0) > 0
       const strangers = others.filter(p => p.look !== me.look)
-      if (strangers.length && ((!copied && round <= 2 && Math.random() < 0.75) || ((round === 3 || round === 6) && Math.random() < 0.5))) {
+      if (strangers.length && round !== 3 && round !== 6 && ((!copied && round <= 2 && Math.random() < 0.75) || (round === 5 && Math.random() < 0.5))) {
         this.goals.push({ kind: 'copy', target: pick(strangers).id })
       }
       // only prove a trait it actually knows
@@ -223,8 +238,7 @@ class Bot {
       }
     }
     this.goals.sort(() => Math.random() - 0.5)
-    const spot = map.spawns[Math.floor(Math.random() * map.spawns.length)]
-    this.goals.push({ kind: 'wander', x: spot.x + rand(-4, 4), y: spot.y + rand(-3, 3) })
+    this.goals.push(this.wanderSpot())
     this.log(`Round ${round}: ${this.goals.map(g => (g.kind === 'station' ? g.station : g.kind)).join(', ')}`)
   }
 
@@ -269,7 +283,8 @@ class Bot {
     }
     if (goal.kind !== 'wander') return
     const spot = { x: goal.x, y: goal.y }
-    if (near(at, spot)) { this.goals.shift(); return }
+    if (near(at, spot)) { this.goals.shift(); this.restUntil = Date.now() + 1500 + Math.random() * 3500; return }
+    if (Date.now() < this.restUntil) return
     this.walk(x => near(x, spot))
   }
 

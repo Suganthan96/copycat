@@ -68,6 +68,7 @@ async function hello(ws: WebSocket, msg: Extract<ClientMsg, { t: 'hello' }>) {
   if (old) {
     memberOf.delete(old.ws)
     room.epochs.forEach(e => e.forEach((s: Spot) => { if (s.owner.address === address) s.owner = me }))
+    send(old.ws, { t: 'replaced' })
     old.ws.close()
   }
   room.members.set(address, me)
@@ -84,9 +85,10 @@ function claim(me: Member, msg: Extract<ClientMsg, { t: 'claim' }>) {
   const there = spots.get(avatar)
   const other = [...spots].some(([a, s]) => a !== avatar && s.owner.address === me.address)
   if ((there && there.owner.address !== me.address) || other) return send(me.ws, { t: 'refused', epoch })
+  const moved = !there || there.x !== x || there.y !== y      // new, or put somewhere else (a reconnect, a seat at the meeting)
   if (there) { there.owner = me; there.x = x; there.y = y } else spots.set(avatar, { owner: me, x, y })
   for (const [id, s] of spots) send(me.ws, { t: 'pos', epoch, id, x: s.x, y: s.y })
-  if (!there) me.room.members.forEach(m => { if (m !== me) send(m.ws, { t: 'pos', epoch, id: avatar, x, y }) })
+  if (moved) me.room.members.forEach(m => { if (m !== me) send(m.ws, { t: 'pos', epoch, id: avatar, x, y }) })
 }
 
 function move(me: Member, msg: Extract<ClientMsg, { t: 'move' }>) {

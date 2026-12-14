@@ -20,3 +20,4 @@ export type ServerMsg =
   | { t: 'pos'; epoch: number; id: number; x: number; y: number }
   | { t: 'refused'; epoch: number }                                        // that avatar was already claimed
   | { t: 'error'; text: string }
+  | { t: 'replaced' }                                                     // the same wallet connected again (another tab): this one stops

@@ -16,6 +16,9 @@ export class Relay {
   onPos: (epoch: number, id: number, x: number, y: number) => void = () => {}
   onRefused: (epoch: number) => void = () => {}
   onStatus: () => void = () => {}
+  /** the same game wallet connected from another tab; this one no longer moves */
+  onReplaced: () => void = () => {}
+  replaced = false
   private ws: WebSocket | null = null
   private closed = false
   private retry = 0
@@ -41,6 +44,7 @@ export class Relay {
       if (m.t === 'names') { this.names = m.names; this.onNames() }
       else if (m.t === 'pos') this.onPos(m.epoch, m.id, m.x, m.y)
       else if (m.t === 'refused') this.onRefused(m.epoch)
+      else if (m.t === 'replaced') { this.closed = true; this.replaced = true; this.onReplaced() }   // don't fight the other tab for the connection
       else if (m.t === 'error') console.warn('[relay]', m.text)
     }
     ws.onclose = () => {
