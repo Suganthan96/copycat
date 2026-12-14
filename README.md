@@ -1,8 +1,22 @@
-# Copycat
+<p align="center">
+  <img src="./docs/readme/banner.svg" alt="Copycat" width="560">
+</p>
 
-> A 4-player social-deduction game where the traitor, the secret traits, the challenges and the votes are **encrypted onchain**. Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Mainnet Season 5.
+<p align="center">
+  <b>One of them is a fake.</b><br>
+  A 4-player social-deduction game where the traitor, the secret traits, the challenges and the votes are <b>encrypted onchain</b>.<br>
+  Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Mainnet Season 5.
+</p>
 
-**▶ Play:** https://copycat-lake.vercel.app
+<p align="center">
+  <a href="https://copycat-lake.vercel.app"><b>▶ Play now</b></a> ·
+  <a href="./GAMEDESIGN.md">Full rules</a> ·
+  <a href="https://sepolia.etherscan.io/address/0x36f4FA56113CDE05F4177630Fd2b1B9E43836F76">Contract on Sepolia</a>
+</p>
+
+<p align="center">
+  <img src="./docs/readme/gameplay.jpg" alt="Round 2 in the village: the lanterns came back on and there are two Rangers" width="860">
+</p>
 
 | | |
 |---|---|
@@ -29,7 +43,13 @@ Mafia, Werewolf and Among Us all depend on **hidden information**. A normal bloc
 
 ## 2. How to play
 
-Four villagers walk around a pixel-art village. Each wears a face (Mage, Knight, Ranger or Brawler), and every face has three secret traits: a **Rune**, a **Colour** and a **Number**. One villager is the **Copycat**, wearing a stolen face and knowing none of its traits.
+Four villagers walk around a pixel-art village. Each wears a face, and every face has three secret traits: a **Rune**, a **Colour** and a **Number**. One villager is the **Copycat**, wearing a stolen face and knowing none of its traits.
+
+| <img src="./frontend/public/landing/hero-0.png" alt="" height="90"> | <img src="./frontend/public/landing/hero-1.png" alt="" height="80"> | <img src="./frontend/public/landing/hero-2.png" alt="" height="80"> | <img src="./frontend/public/landing/hero-3.png" alt="" height="80"> |
+|:---:|:---:|:---:|:---:|
+| **Mage** | **Knight** | **Ranger** | **Brawler** |
+
+When the Copycat copies, two heroes wear the same face, and one of them is the fake. The other villagers never see whose hands are on which hero: that link is encrypted and reshuffled after every copy.
 
 | Action | Who | Key | What happens |
 |---|---|---|---|
@@ -39,6 +59,10 @@ Four villagers walk around a pixel-art village. Each wears a face (Mage, Knight,
 | Copy | Copycat only | E | Take someone's face and learn one of its traits. The lanterns go out at the end of the round and everyone is scattered. Not in rounds 3 and 6, so faces never change at a meeting |
 | Glitch | Automatic | | At the end of each round, the Copycat's face flickers half the time |
 | Vote | Everyone | | Meetings after rounds 3 and 6. Ballots stay sealed until all are in |
+
+| <img src="./frontend/public/landing/prop-archery.png" alt="" height="60"> | <img src="./frontend/public/landing/prop-cauldron.png" alt="" height="60"> | <img src="./frontend/public/landing/prop-bell.png" alt="" height="60"> | <img src="./frontend/public/landing/prop-well.png" alt="" height="60"> |
+|:---:|:---:|:---:|:---:|
+| Archery: prove your **Rune** | Cauldron: prove your **Colour** | Bell: prove your **Number** | The well: town meetings |
 
 **Goal**
 - **Crew:** find the Copycat and vote it out.
@@ -166,12 +190,14 @@ copycat/
 ├── README.md, GAMEDESIGN.md
 ├── render.yaml            # the movement relay as a Render web service
 ├── contracts/             # Hardhat + FHEVM: CopycatGame.sol, tests, deploy script
+├── docs/readme/           # the banner and screenshot in this README
 └── frontend/
     ├── src/chain/         # wallet, game wallet, contract calls, online match
     ├── src/game/          # rules, bots, Phaser scene, village renderer
     ├── src/landing/       # landing page
     ├── src/pages/         # landing, online lobby, game
     ├── server/server.ts   # movement relay (also serves the built site)
+    ├── server/bots.ts     # three onchain bot players, for playing alone
     └── vercel.json        # cross-origin isolation headers for Zama's encryption
 ```
 
